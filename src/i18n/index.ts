@@ -230,6 +230,24 @@ export const translations = {
     catAero: '7. AERO DOWNFORCE',
     catBrakes: '8. BRAKES',
     catDiff: '9. DIFFERENTIAL',
+
+    // Guided Flow, Limits, Garage & Telemetry Enhancements
+    nextLimits: 'Next: Limits',
+    editSpecs: 'Edit Specs',
+    expandAll: 'Expand All',
+    collapseAll: 'Collapse All',
+    buildNameLabel: 'Build / Vehicle Name',
+    buildNamePlaceholder: 'e.g. Nissan Silvia S15',
+    piClassLabel: 'PI Class',
+    minMaxError: 'Min limit must be less than Max limit',
+    swapMinMax: 'Swap Min/Max',
+    presetActiveBadge: 'ACTIVE',
+    presetModifiedBadge: 'MODIFIED',
+    updatePresetBtn: 'Update',
+    hideApplied: 'Hide Applied',
+    showAllItems: 'Show All',
+    doctorSubtitle: 'Handling Diagnostics & Instant Fixes',
+    psToWeight: '{{ptw}} PS/t',
   },
 };
 

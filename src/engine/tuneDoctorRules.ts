@@ -19,6 +19,10 @@ export interface DiffRow {
   after: string;
 }
 
+function formatPressureDrop(units: VehicleInputs['units']): string {
+  return units === 'imperial' ? '-1.5 PSI' : '-0.10 bar';
+}
+
 export const SYMPTOMS: SymptomItem[] = [
   {
     id: 'entry_understeer',
@@ -37,6 +41,7 @@ export const SYMPTOMS: SymptomItem[] = [
       const prevOff = prev.doctorOffsets || {};
       const nextTireF = Number(Math.max(-0.45, (prevOff.tireBarDeltaF || 0) - 0.10).toFixed(2));
       const nextToeF = Number(Math.max(-0.50, (prevOff.toeDegDeltaF || 0) - 0.10).toFixed(2));
+      const pressureDelta = formatPressureDrop(prev.units);
       return {
         updated: {
           ...prev,
@@ -47,7 +52,7 @@ export const SYMPTOMS: SymptomItem[] = [
             toeDegDeltaF: nextToeF,
           },
         },
-        msg: `Shifted Bias to ${nextBias > 0 ? `+${nextBias}` : nextBias}, dropped Front Tire -0.10 bar, and added -0.10° Front Toe-Out.`,
+        msg: `Shifted Bias to ${nextBias > 0 ? `+${nextBias}` : nextBias}, dropped Front Tire ${pressureDelta}, and added -0.10° Front Toe-Out.`,
       };
     },
   },
@@ -60,14 +65,32 @@ export const SYMPTOMS: SymptomItem[] = [
     diagnosisKey: 'diagnosisexit_oversteer',
     prescriptions: [
       'Shift Handling Balance Bias -2 towards Stable',
-      'Lower Rear Differential Accel Lock (-8%) to reduce throttle snap',
+      'Lower driven Differential Accel Lock (-8%) to reduce throttle snap',
       'Lower Rear Tire starting pressure (-1.5 PSI / -0.10 bar) for wider contact patch',
     ],
     apply: prev => {
       const nextBias = Math.max(-5, (prev.handlingBias || 0) - 2);
       const prevOff = prev.doctorOffsets || {};
-      const nextDiffR = Math.max(-35, (prevOff.diffRearAccDelta || 0) - 8);
       const nextTireR = Number(Math.max(-0.45, (prevOff.tireBarDeltaR || 0) - 0.10).toFixed(2));
+      const pressureDelta = formatPressureDrop(prev.units);
+
+      if (prev.drivetrain === 'FWD') {
+        const nextDiffF = Math.max(-35, (prevOff.diffFrontAccDelta || 0) - 8);
+        return {
+          updated: {
+            ...prev,
+            handlingBias: nextBias,
+            doctorOffsets: {
+              ...prevOff,
+              diffFrontAccDelta: nextDiffF,
+              tireBarDeltaR: nextTireR,
+            },
+          },
+          msg: `Shifted Bias to ${nextBias}, reduced Front Diff Accel -8%, and lowered Rear Tire ${pressureDelta}.`,
+        };
+      }
+
+      const nextDiffR = Math.max(-35, (prevOff.diffRearAccDelta || 0) - 8);
       return {
         updated: {
           ...prev,
@@ -78,7 +101,7 @@ export const SYMPTOMS: SymptomItem[] = [
             tireBarDeltaR: nextTireR,
           },
         },
-        msg: `Shifted Bias to ${nextBias}, reduced Rear Diff Accel -8%, and lowered Rear Tire -0.10 bar.`,
+        msg: `Shifted Bias to ${nextBias}, reduced Rear Diff Accel -8%, and lowered Rear Tire ${pressureDelta}.`,
       };
     },
   },
@@ -157,6 +180,7 @@ export const SYMPTOMS: SymptomItem[] = [
     apply: prev => {
       const prevOff = prev.doctorOffsets || {};
       const nextFd = Number(Math.max(-0.60, (prevOff.finalDriveDelta || 0) - 0.10).toFixed(2));
+      const pressureDelta = formatPressureDrop(prev.units);
       if (prev.drivetrain === 'FWD') {
         const nextTireF = Number(Math.max(-0.45, (prevOff.tireBarDeltaF || 0) - 0.10).toFixed(2));
         const nextDiffF = Math.max(-35, (prevOff.diffFrontAccDelta || 0) - 8);
@@ -170,7 +194,7 @@ export const SYMPTOMS: SymptomItem[] = [
               finalDriveDelta: nextFd,
             },
           },
-          msg: 'Dropped Front Tire -0.10 bar, reduced Front Diff Accel -8%, and lengthened Final Drive -0.10.',
+          msg: `Dropped Front Tire ${pressureDelta}, reduced Front Diff Accel -8%, and lengthened Final Drive -0.10.`,
         };
       }
 
@@ -184,7 +208,7 @@ export const SYMPTOMS: SymptomItem[] = [
             finalDriveDelta: nextFd,
           },
         },
-        msg: 'Dropped Rear Tire -0.10 bar and lengthened Final Drive -0.10.',
+        msg: `Dropped Rear Tire ${pressureDelta} and lengthened Final Drive -0.10.`,
       };
     },
   },

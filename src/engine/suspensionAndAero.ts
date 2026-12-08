@@ -1,6 +1,10 @@
 import { TuneDoctorOffsets, VehicleInputs } from '../types/tuning';
 import { clamp } from './tiresAndAlignment';
 
+function numOr(val: number | undefined, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+}
+
 export interface SuspensionAndAeroResult {
   aeroF: number;
   aeroR: number;
@@ -44,10 +48,15 @@ export function calculateSuspensionAndAero(
   doc: TuneDoctorOffsets
 ): SuspensionAndAeroResult {
   // 4. Aero Downforce (Calculated before springs to allow dynamic aero compensation)
-  const aeroFMin = car.aeroFrontMin || 0;
-  const aeroFMax = Math.max(aeroFMin, car.aeroFrontMax || 150);
-  const aeroRMin = car.aeroRearMin || 0;
-  const aeroRMax = Math.max(aeroRMin, car.aeroRearMax || 250);
+  const rawAeroFMin = Math.max(0, numOr(car.aeroFrontMin, 0));
+  const rawAeroFMax = Math.max(0, numOr(car.aeroFrontMax, 150));
+  const aeroFMin = Math.min(rawAeroFMin, rawAeroFMax);
+  const aeroFMax = Math.max(rawAeroFMin, rawAeroFMax);
+
+  const rawAeroRMin = Math.max(0, numOr(car.aeroRearMin, 0));
+  const rawAeroRMax = Math.max(0, numOr(car.aeroRearMax, 250));
+  const aeroRMin = Math.min(rawAeroRMin, rawAeroRMax);
+  const aeroRMax = Math.max(rawAeroRMin, rawAeroRMax);
 
   let aeroRatioF = 0;
   let aeroRatioR = 0;
@@ -77,10 +86,15 @@ export function calculateSuspensionAndAero(
   const aeroR = aeroRMin + (aeroRMax - aeroRMin) * aeroRatioR;
 
   // 5. Springs with Dynamic Aero Downforce Compensation
-  const spFMin = car.springFrontMin || 35;
-  const spFMax = Math.max(spFMin + 1, car.springFrontMax || 210);
-  const spRMin = car.springRearMin || 35;
-  const spRMax = Math.max(spRMin + 1, car.springRearMax || 210);
+  const rawSpFMin = numOr(car.springFrontMin, 35);
+  const rawSpFMax = numOr(car.springFrontMax, 210);
+  const spFMin = Math.max(0.1, Math.min(rawSpFMin, rawSpFMax));
+  const spFMax = Math.max(spFMin + 1, Math.max(rawSpFMin, rawSpFMax));
+
+  const rawSpRMin = numOr(car.springRearMin, 35);
+  const rawSpRMax = numOr(car.springRearMax, 210);
+  const spRMin = Math.max(0.1, Math.min(rawSpRMin, rawSpRMax));
+  const spRMax = Math.max(spRMin + 1, Math.max(rawSpRMin, rawSpRMax));
 
   const rangeSpF = spFMax - spFMin;
   const rangeSpR = spRMax - spRMin;
@@ -235,10 +249,15 @@ export function calculateSuspensionAndAero(
   }
 
   // 7. Ride Height
-  const hFMin = car.heightFrontMin || 9.0;
-  const hFMax = Math.max(hFMin + 0.1, car.heightFrontMax || 18.0);
-  const hRMin = car.heightRearMin || 9.0;
-  const hRMax = Math.max(hRMin + 0.1, car.heightRearMax || 18.0);
+  const rawHFMin = numOr(car.heightFrontMin, 9.0);
+  const rawHFMax = numOr(car.heightFrontMax, 18.0);
+  const hFMin = Math.max(0.1, Math.min(rawHFMin, rawHFMax));
+  const hFMax = Math.max(hFMin + 0.1, Math.max(rawHFMin, rawHFMax));
+
+  const rawHRMin = numOr(car.heightRearMin, 9.0);
+  const rawHRMax = numOr(car.heightRearMax, 18.0);
+  const hRMin = Math.max(0.1, Math.min(rawHRMin, rawHRMax));
+  const hRMax = Math.max(hRMin + 0.1, Math.max(rawHRMin, rawHRMax));
 
   let hRatioF = 0.15;
   let hRatioR = 0.15;

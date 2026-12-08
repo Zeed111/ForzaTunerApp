@@ -258,3 +258,106 @@ test('Tune Doctor symptoms are non-destructive, reversible, and drivetrain-aware
     }
   }
 });
+
+test('0-aero stock build stays at 0 downforce without falling back to wing defaults', () => {
+  const stockAeroBuild: VehicleInputs = {
+    ...DEFAULT_INPUTS,
+    discipline: 'grip',
+    aeroFrontMin: 0,
+    aeroFrontMax: 0,
+    aeroRearMin: 0,
+    aeroRearMax: 0,
+  };
+  const res = calculateTune(stockAeroBuild);
+  assertNoNaN(res, '0-aero-stock');
+  assert.equal(res.aeroFront, '0 kgf');
+  assert.equal(res.aeroRear, '0 kgf');
+  assert.equal(res.raw.aeroFrontRatio, 0);
+  assert.equal(res.raw.aeroRearRatio, 0);
+
+  const imperialStockAero: VehicleInputs = {
+    ...convertInputsUnitSystem(DEFAULT_INPUTS, 'imperial'),
+    discipline: 'grip',
+    aeroFrontMin: 0,
+    aeroFrontMax: 0,
+    aeroRearMin: 0,
+    aeroRearMax: 0,
+  };
+  const impRes = calculateTune(imperialStockAero);
+  assertNoNaN(impRes, '0-aero-stock-imperial');
+  assert.equal(impRes.aeroFront, '0 lbf');
+  assert.equal(impRes.aeroRear, '0 lbf');
+});
+
+test('inverted min > max suspension and aero limits normalize safely with zero NaNs', () => {
+  const invertedBuild: VehicleInputs = {
+    ...DEFAULT_INPUTS,
+    discipline: 'grip',
+    springFrontMin: 210,
+    springFrontMax: 35,
+    springRearMin: 200,
+    springRearMax: 40,
+    heightFrontMin: 18.0,
+    heightFrontMax: 9.0,
+    heightRearMin: 17.5,
+    heightRearMax: 9.5,
+    aeroFrontMin: 180,
+    aeroFrontMax: 35,
+    aeroRearMin: 320,
+    aeroRearMax: 70,
+  };
+  const res = calculateTune(invertedBuild);
+  assertNoNaN(res, 'inverted-limits');
+
+  const spF = parseFloat(res.springFront);
+  const spR = parseFloat(res.springRear);
+  assert.ok(spF >= 35 && spF <= 210, `Normalized front spring out of bounds: ${spF}`);
+  assert.ok(spR >= 40 && spR <= 200, `Normalized rear spring out of bounds: ${spR}`);
+
+  const hF = parseFloat(res.heightFront);
+  const hR = parseFloat(res.heightRear);
+  assert.ok(hF >= 9.0 && hF <= 18.0, `Normalized front height out of bounds: ${hF}`);
+  assert.ok(hR >= 9.5 && hR <= 17.5, `Normalized rear height out of bounds: ${hR}`);
+});
+
+test('Tune Doctor formats pressure deltas by unit system and handles FWD exit_oversteer', () => {
+  const entryUndersteer = SYMPTOMS.find(s => s.id === 'entry_understeer')!;
+  const exitOversteer = SYMPTOMS.find(s => s.id === 'exit_oversteer')!;
+  const launchWheelspin = SYMPTOMS.find(s => s.id === 'launch_wheelspin')!;
+
+  const metricBase: VehicleInputs = { ...DEFAULT_INPUTS, units: 'metric', drivetrain: 'RWD' };
+  const imperialBase: VehicleInputs = {
+    ...convertInputsUnitSystem(DEFAULT_INPUTS, 'imperial'),
+    units: 'imperial',
+    drivetrain: 'RWD',
+  };
+
+  for (const sym of [entryUndersteer, exitOversteer, launchWheelspin]) {
+    const metricRes = sym.apply(metricBase);
+    assert.ok(metricRes.msg.includes('-0.10 bar'), `${sym.id} metric msg missing -0.10 bar: ${metricRes.msg}`);
+    assert.ok(!metricRes.msg.includes('PSI'), `${sym.id} metric msg leaked PSI: ${metricRes.msg}`);
+
+    const imperialRes = sym.apply(imperialBase);
+    assert.ok(imperialRes.msg.includes('-1.5 PSI'), `${sym.id} imperial msg missing -1.5 PSI: ${imperialRes.msg}`);
+    assert.ok(!imperialRes.msg.includes('bar'), `${sym.id} imperial msg leaked bar: ${imperialRes.msg}`);
+  }
+
+  const fwdBase: VehicleInputs = {
+    ...DEFAULT_INPUTS,
+    units: 'metric',
+    discipline: 'grip',
+    drivetrain: 'FWD',
+  };
+  const fwdExit = exitOversteer.apply(fwdBase);
+  assert.equal(fwdExit.updated.handlingBias, -2);
+  assert.ok((fwdExit.updated.doctorOffsets?.diffFrontAccDelta ?? 0) < 0);
+  assert.equal(fwdExit.updated.doctorOffsets?.diffRearAccDelta, undefined);
+  assert.ok(fwdExit.msg.includes('Front Diff Accel'));
+  assert.ok(!fwdExit.msg.includes('Rear Diff'));
+
+  const rwdExit = exitOversteer.apply(metricBase);
+  assert.equal(rwdExit.updated.handlingBias, -2);
+  assert.ok((rwdExit.updated.doctorOffsets?.diffRearAccDelta ?? 0) < 0);
+  assert.equal(rwdExit.updated.doctorOffsets?.diffFrontAccDelta, undefined);
+  assert.ok(rwdExit.msg.includes('Rear Diff Accel'));
+});

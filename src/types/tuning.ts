@@ -1,4 +1,15 @@
 export type UnitSystem = 'metric' | 'imperial';
+export const PI_CLASSES = ['D', 'C', 'B', 'A', 'S1', 'S2', 'R', 'X'] as const;
+export type PiClass = (typeof PI_CLASSES)[number];
+
+export interface ConfirmDialogConfig {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+  onConfirm: () => void;
+}
 export type CarCategory = 'jdm' | 'sports' | 'classic' | 'track' | 'supercar' | 'offroad';
 export type Discipline = 'drift' | 'grip' | 'dirt' | 'offroad' | 'drag';
 export type Drivetrain = 'RWD' | 'AWD' | 'FWD';
