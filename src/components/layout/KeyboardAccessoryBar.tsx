@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { THEME } from '../../theme';
+import { FadeSlideIn } from '../../utils/motion';
 
 export interface KeyboardAccessoryBarProps {
   label: string | null;
@@ -12,69 +13,73 @@ export interface KeyboardAccessoryBarProps {
   onDone: () => void;
 }
 
-export const KeyboardAccessoryBar: React.FC<KeyboardAccessoryBarProps> = ({
-  label,
-  canGoPrev,
-  canGoNext,
-  onPrev,
-  onNext,
-  onDone,
-}) => {
-  return (
-    <View
-      style={styles.bar}
-      onPointerDown={Platform.OS === 'web' ? e => e.preventDefault() : undefined}
-    >
-      <View style={styles.navGroup}>
-        <TouchableOpacity
-          style={[styles.navBtn, !canGoPrev && styles.navBtnDisabled]}
-          onPress={onPrev}
-          disabled={!canGoPrev}
-          focusable={false}
-          accessibilityRole="button"
-          accessibilityLabel="Previous field"
-          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+export const KeyboardAccessoryBar: React.FC<KeyboardAccessoryBarProps> = React.memo(
+  function KeyboardAccessoryBar({
+    label,
+    canGoPrev,
+    canGoNext,
+    onPrev,
+    onNext,
+    onDone,
+  }) {
+    return (
+      <FadeSlideIn offsetY={10} duration={140} initialOpacity={0}>
+        <View
+          style={styles.bar}
+          onPointerDown={Platform.OS === 'web' ? e => e.preventDefault() : undefined}
         >
-          <ChevronUp
-            size={16}
-            color={canGoPrev ? THEME.textPrimary : THEME.textMuted}
-            strokeWidth={2.5}
-          />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.navBtn, !canGoNext && styles.navBtnDisabled]}
-          onPress={onNext}
-          disabled={!canGoNext}
-          focusable={false}
-          accessibilityRole="button"
-          accessibilityLabel="Next field"
-          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-        >
-          <ChevronDown
-            size={16}
-            color={canGoNext ? THEME.textPrimary : THEME.textMuted}
-            strokeWidth={2.5}
-          />
-        </TouchableOpacity>
-      </View>
+          <View style={styles.navGroup}>
+            <TouchableOpacity
+              style={[styles.navBtn, !canGoPrev && styles.navBtnDisabled]}
+              onPress={onPrev}
+              disabled={!canGoPrev}
+              focusable={false}
+              accessibilityRole="button"
+              accessibilityLabel="Previous field"
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+            >
+              <ChevronUp
+                size={16}
+                color={canGoPrev ? THEME.textPrimary : THEME.textMuted}
+                strokeWidth={2.5}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.navBtn, !canGoNext && styles.navBtnDisabled]}
+              onPress={onNext}
+              disabled={!canGoNext}
+              focusable={false}
+              accessibilityRole="button"
+              accessibilityLabel="Next field"
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+            >
+              <ChevronDown
+                size={16}
+                color={canGoNext ? THEME.textPrimary : THEME.textMuted}
+                strokeWidth={2.5}
+              />
+            </TouchableOpacity>
+          </View>
 
-      <Text style={styles.fieldLabel} numberOfLines={1} ellipsizeMode="tail">
-        {label ?? ''}
-      </Text>
+          <Text style={styles.fieldLabel} numberOfLines={1} ellipsizeMode="tail">
+            {label ?? ''}
+          </Text>
 
-      <TouchableOpacity
-        style={styles.doneBtn}
-        onPress={onDone}
-        focusable={false}
-        accessibilityRole="button"
-        accessibilityLabel="Done editing"
-        hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-      >
-        <Text style={styles.doneBtnText}>Done</Text>
-      </TouchableOpacity>
-    </View>
-  );
-};
+          <TouchableOpacity
+            style={styles.doneBtn}
+            onPress={onDone}
+            focusable={false}
+            accessibilityRole="button"
+            accessibilityLabel="Done editing"
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+          >
+            <Text style={styles.doneBtnText}>Done</Text>
+          </TouchableOpacity>
+        </View>
+      </FadeSlideIn>
+    );
+  }
+);
 
 const styles = StyleSheet.create({
   bar: {

@@ -16,7 +16,9 @@ interface HeaderCommandBarProps {
   onOpenGarage: () => void;
 }
 
-export const HeaderCommandBar: React.FC<HeaderCommandBarProps> = ({
+const CMD_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 } as const;
+
+export const HeaderCommandBar: React.FC<HeaderCommandBarProps> = React.memo(function HeaderCommandBar({
   isWideScreen,
   units,
   onToggleUnits,
@@ -25,7 +27,7 @@ export const HeaderCommandBar: React.FC<HeaderCommandBarProps> = ({
   onOpenDoctor,
   onOpenChecklist,
   onOpenGarage,
-}) => {
+}) {
   const commandControls = (
     <View style={[styles.commandBar, isWideScreen && styles.commandBarWide]}>
       <View style={styles.settingsGroup}>
@@ -33,39 +35,81 @@ export const HeaderCommandBar: React.FC<HeaderCommandBarProps> = ({
           <TouchableOpacity
             style={[styles.pillBtn, units === 'metric' && styles.pillActive]}
             onPress={() => onToggleUnits('metric')}
+            accessibilityRole="button"
+            accessibilityLabel={t('metric')}
+            accessibilityState={{ selected: units === 'metric' }}
+            hitSlop={CMD_HIT_SLOP}
           >
             <Text style={[styles.pillText, units === 'metric' && styles.pillTextActive]}>{t('metric')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.pillBtn, units === 'imperial' && styles.pillActive]}
             onPress={() => onToggleUnits('imperial')}
+            accessibilityRole="button"
+            accessibilityLabel={t('imperial')}
+            accessibilityState={{ selected: units === 'imperial' }}
+            hitSlop={CMD_HIT_SLOP}
           >
             <Text style={[styles.pillText, units === 'imperial' && styles.pillTextActive]}>{t('imperial')}</Text>
           </TouchableOpacity>
         </View>
-        <TouchableOpacity style={styles.cmdBtn} onPress={onReset}>
+        <TouchableOpacity
+          style={styles.cmdBtn}
+          onPress={onReset}
+          accessibilityRole="button"
+          accessibilityLabel={t('reset')}
+          hitSlop={CMD_HIT_SLOP}
+        >
           <RotateCcw size={12} color={THEME.accentDanger} strokeWidth={2.4} />
           <Text style={styles.cmdBtnText}>{t('reset')}</Text>
         </TouchableOpacity>
       </View>
 
       <View style={styles.actionRow}>
-        <TouchableOpacity style={styles.cmdBtn} onPress={onOpenGuide}>
+        <TouchableOpacity
+          style={styles.cmdBtn}
+          onPress={onOpenGuide}
+          accessibilityRole="button"
+          accessibilityLabel={t('guide')}
+          hitSlop={CMD_HIT_SLOP}
+        >
           <BookOpen size={13} color={THEME.accentSteel} strokeWidth={2.3} />
           <Text style={styles.cmdBtnText}>{t('guide')}</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.cmdBtn} onPress={onOpenDoctor}>
-          <Stethoscope size={13} color={THEME.accentAmber} strokeWidth={2.3} />
-          <Text style={styles.cmdBtnText}>{t('doctor')}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.cmdBtn} onPress={onOpenChecklist}>
-          <ClipboardCheck size={13} color={THEME.accentSuccess} strokeWidth={2.3} />
-          <Text style={styles.cmdBtnText}>{t('checklist')}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.cmdBtn} onPress={onOpenGarage}>
-          <Bookmark size={13} color={THEME.accentBrand} strokeWidth={2.3} />
-          <Text style={styles.cmdBtnText}>{t('garage')}</Text>
-        </TouchableOpacity>
+        {isWideScreen ? (
+          <>
+            <TouchableOpacity
+              style={styles.cmdBtn}
+              onPress={onOpenDoctor}
+              accessibilityRole="button"
+              accessibilityLabel={t('doctor')}
+              hitSlop={CMD_HIT_SLOP}
+            >
+              <Stethoscope size={13} color={THEME.accentAmber} strokeWidth={2.3} />
+              <Text style={styles.cmdBtnText}>{t('doctor')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.cmdBtn}
+              onPress={onOpenChecklist}
+              accessibilityRole="button"
+              accessibilityLabel={t('checklist')}
+              hitSlop={CMD_HIT_SLOP}
+            >
+              <ClipboardCheck size={13} color={THEME.accentSuccess} strokeWidth={2.3} />
+              <Text style={styles.cmdBtnText}>{t('checklist')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.cmdBtn}
+              onPress={onOpenGarage}
+              accessibilityRole="button"
+              accessibilityLabel={t('garage')}
+              hitSlop={CMD_HIT_SLOP}
+            >
+              <Bookmark size={13} color={THEME.accentBrand} strokeWidth={2.3} />
+              <Text style={styles.cmdBtnText}>{t('garage')}</Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
       </View>
     </View>
   );
@@ -91,7 +135,7 @@ export const HeaderCommandBar: React.FC<HeaderCommandBarProps> = ({
       {commandControls}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   desktopHeaderBar: {
@@ -141,6 +185,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    minHeight: 36,
     paddingVertical: 8,
     paddingHorizontal: 13,
     backgroundColor: THEME.bgElevated,

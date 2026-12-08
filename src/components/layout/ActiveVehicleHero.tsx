@@ -1,29 +1,47 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Bookmark, Stethoscope } from 'lucide-react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { Bookmark, ChevronDown, Stethoscope } from 'lucide-react-native';
 import { VehicleInputs } from '../../types/tuning';
+import { hpToPs } from '../../utils/units';
 import { THEME, getPiColor } from '../../theme';
 import { t } from '../../i18n';
+import { ScalePressable } from '../../utils/motion';
 
 interface ActiveVehicleHeroProps {
   inputs: VehicleInputs;
   ptwVal: number;
+  powerUnit?: 'hp' | 'ps';
+  isPresetModified?: boolean;
   onOpenGarage: () => void;
   onOpenDoctor: () => void;
   onCyclePiClass: () => void;
 }
 
-export const ActiveVehicleHero: React.FC<ActiveVehicleHeroProps> = ({
+const HERO_PI_HIT_SLOP = { top: 8, bottom: 8, left: 6, right: 6 } as const;
+const HERO_ACTION_HIT_SLOP = { top: 6, bottom: 6, left: 4, right: 4 } as const;
+
+export const ActiveVehicleHero: React.FC<ActiveVehicleHeroProps> = React.memo(function ActiveVehicleHero({
   inputs,
   ptwVal,
+  powerUnit = 'hp',
+  isPresetModified = false,
   onOpenGarage,
   onOpenDoctor,
   onCyclePiClass,
-}) => {
+}) {
   const piBadgeColor = getPiColor(inputs.piClass);
-  const displayName = inputs.activePresetName || inputs.carName || t('customBuild');
+  const displayName = inputs.carName?.trim() || inputs.activePresetName || t('customBuild');
+  const hasActivePreset = Boolean(inputs.activePresetName?.trim());
   const showPresetBadge =
-    Boolean(inputs.activePresetName) && inputs.activePresetName !== inputs.carName;
+    hasActivePreset && inputs.activePresetName !== inputs.carName;
+
+  const isPs = powerUnit === 'ps';
+  const displayPower = isPs ? hpToPs(inputs.hp) : Math.round(inputs.hp);
+  const powerLabel = `${displayPower} ${isPs ? t('psUnit') : t('hpUnit')}`;
+  const displayPtw = isPs ? hpToPs(ptwVal) : ptwVal;
+  const ptwLabel = isPs
+    ? t('psToWeight', { ptw: displayPtw })
+    : t('powerToWeight', { ptw: displayPtw });
 
   return (
     <View style={styles.heroCard}>
@@ -35,16 +53,24 @@ export const ActiveVehicleHero: React.FC<ActiveVehicleHeroProps> = ({
               <Text style={styles.heroPresetTagText}>{inputs.activePresetName}</Text>
             </View>
           ) : null}
+          {isPresetModified && (showPresetBadge || hasActivePreset) ? (
+            <View style={styles.heroModifiedTag}>
+              <Text style={styles.heroModifiedTagText}>{t('presetModifiedBadge')}</Text>
+            </View>
+          ) : null}
         </View>
         <View style={styles.heroTitleRow}>
-          <TouchableOpacity
+          <ScalePressable
+            scaleTo={0.92}
             style={[styles.heroPiBadge, { backgroundColor: piBadgeColor }]}
             onPress={onCyclePiClass}
             accessibilityRole="button"
             accessibilityLabel="Cycle PI class"
+            hitSlop={HERO_PI_HIT_SLOP}
           >
             <Text style={styles.heroPiBadgeText}>{inputs.piClass || 'A'}</Text>
-          </TouchableOpacity>
+            <ChevronDown size={11} color="rgba(255, 255, 255, 0.9)" strokeWidth={2.8} />
+          </ScalePressable>
           <Text style={styles.heroCarName} numberOfLines={1}>
             {displayName}
           </Text>
@@ -54,10 +80,10 @@ export const ActiveVehicleHero: React.FC<ActiveVehicleHeroProps> = ({
             <Text style={styles.heroMetaChipText}>{inputs.drivetrain}</Text>
           </View>
           <View style={styles.heroMetaChip}>
-            <Text style={styles.heroMetaChipText}>{`${Math.round(inputs.hp)} HP`}</Text>
+            <Text style={styles.heroMetaChipText}>{powerLabel}</Text>
           </View>
           <View style={styles.heroMetaChip}>
-            <Text style={styles.heroMetaChipText}>{t('powerToWeight', { ptw: ptwVal })}</Text>
+            <Text style={styles.heroMetaChipText}>{ptwLabel}</Text>
           </View>
           <View style={[styles.heroMetaChip, styles.heroMetaChipAccent]}>
             <Text style={[styles.heroMetaChipText, styles.heroMetaChipTextAccent]}>
@@ -68,18 +94,30 @@ export const ActiveVehicleHero: React.FC<ActiveVehicleHeroProps> = ({
       </View>
 
       <View style={styles.heroActions}>
-        <TouchableOpacity style={styles.heroActionPrimary} onPress={onOpenGarage}>
+        <ScalePressable
+          style={styles.heroActionPrimary}
+          onPress={onOpenGarage}
+          accessibilityRole="button"
+          accessibilityLabel={t('garageSave')}
+          hitSlop={HERO_ACTION_HIT_SLOP}
+        >
           <Bookmark size={13} color="#ffffff" strokeWidth={2.4} />
           <Text style={styles.heroActionPrimaryText}>{t('garageSave')}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.heroActionSecondary} onPress={onOpenDoctor}>
+        </ScalePressable>
+        <ScalePressable
+          style={styles.heroActionSecondary}
+          onPress={onOpenDoctor}
+          accessibilityRole="button"
+          accessibilityLabel={t('doctor')}
+          hitSlop={HERO_ACTION_HIT_SLOP}
+        >
           <Stethoscope size={13} color={THEME.accentAmber} strokeWidth={2.2} />
           <Text style={styles.heroActionSecondaryText}>{t('doctor')}</Text>
-        </TouchableOpacity>
+        </ScalePressable>
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   heroCard: {
@@ -102,6 +140,7 @@ const styles = StyleSheet.create({
   heroKickerRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 6,
   },
@@ -124,17 +163,35 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: THEME.accentBrand,
   },
+  heroModifiedTag: {
+    backgroundColor: THEME.accentAmberDim,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 183, 77, 0.45)',
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  heroModifiedTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: THEME.accentAmber,
+    letterSpacing: 0.4,
+  },
   heroTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
   },
   heroPiBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 10,
-    minWidth: 30,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+    minWidth: 34,
+    minHeight: 28,
   },
   heroPiBadgeText: {
     color: '#ffffff',
