@@ -31,7 +31,7 @@ function getPowerbandStartRatio(engineType?: EngineType): number {
   }
 }
 
-export const GearingChart: React.FC<GearingChartProps> = ({
+export const GearingChart: React.FC<GearingChartProps> = React.memo(({
   gearRatios,
   finalDrive,
   redlineRpm,
@@ -121,6 +121,42 @@ export const GearingChart: React.FC<GearingChartProps> = ({
     };
   });
 
+  // Precompute staggered label coordinates so G1..G10 never collide
+  const lastByTier: { x: number; y: number }[] = [
+    { x: -Infinity, y: -Infinity },
+    { x: -Infinity, y: -Infinity },
+    { x: -Infinity, y: -Infinity },
+  ];
+  let prevLabelX = -Infinity;
+  const gearLabels = gearPoints.map(pt => {
+    if (!pt) return null;
+    const labelX = Math.min(Math.max(pt.endX, padLeft + 8), width - padRight - 8);
+    const getTierY = (tier: number) => {
+      const raw = tier === 0 ? pt.endY - 7 : tier === 1 ? pt.endY + 12 : pt.endY + 22;
+      return Math.min(Math.max(raw, 10), padTop + graphH - 4);
+    };
+
+    let chosenTier = 0;
+    if (labelX - prevLabelX < 24) {
+      chosenTier = 2;
+      for (const tier of [0, 1, 2]) {
+        const candY = getTierY(tier);
+        const prevInTier = lastByTier[tier];
+        const xClear = Math.abs(labelX - prevInTier.x) >= 24;
+        const yClear = Math.abs(candY - prevInTier.y) >= 12;
+        if (xClear || yClear) {
+          chosenTier = tier;
+          break;
+        }
+      }
+    }
+
+    const labelY = getTierY(chosenTier);
+    prevLabelX = labelX;
+    lastByTier[chosenTier] = { x: labelX, y: labelY };
+    return { labelX, labelY };
+  });
+
   return (
     <View
       style={styles.container}
@@ -131,7 +167,12 @@ export const GearingChart: React.FC<GearingChartProps> = ({
         }
       }}
     >
-      <Svg width={width} height={height}>
+      <Svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={onSelectGear && Platform.OS === 'web' ? styles.svgInteractive : undefined}
+      >
         {/* Background */}
         <Rect width={width} height={height} fill={THEME.bgCanvas} rx={16} />
 
@@ -153,12 +194,12 @@ export const GearingChart: React.FC<GearingChartProps> = ({
           strokeDasharray="3, 3"
         />
         <SvgText
-          x={width - padRight - 4}
+          x={padLeft + 6}
           y={powerbandY - 4}
           fill="rgba(245, 158, 11, 0.78)"
           fontSize="7.5"
           fontWeight="bold"
-          textAnchor="end"
+          textAnchor="start"
         >
           POWERBAND
         </SvgText>
@@ -228,16 +269,19 @@ export const GearingChart: React.FC<GearingChartProps> = ({
         })}
 
         {/* Shift-Drop Vertical Connectors & Active Acceleration Segments */}
-        {gearPoints.map(pt => {
+        {gearPoints.map((pt, mapIdx) => {
           if (!pt) return null;
           const isSelected = selectedGear === pt.idx;
           const isDimmed = selectedGear != null && !isSelected;
           const segStartX = pt.idx === 0 ? pt.startX : pt.prevEndX;
           const segStartY = pt.idx === 0 ? pt.startY : pt.dropY;
-          const handleSvgPress =
-            Platform.OS !== 'web' && onSelectGear
-              ? () => onSelectGear(isSelected ? null : pt.idx)
-              : undefined;
+          const handleSvgPress = onSelectGear
+            ? () => onSelectGear(isSelected ? null : pt.idx)
+            : undefined;
+          const labelPos = gearLabels[mapIdx] || {
+            labelX: Math.min(pt.endX, width - padRight - 6),
+            labelY: pt.endY - 7,
+          };
 
           return (
             <React.Fragment key={`gear-active-${pt.idx}`}>
@@ -264,6 +308,16 @@ export const GearingChart: React.FC<GearingChartProps> = ({
                 stroke={pt.color}
                 strokeWidth={isSelected ? '3.2' : '2.6'}
                 strokeOpacity={isDimmed ? 0.22 : 1}
+              />
+
+              {/* Wide transparent hit target for reliable Web & Native tap/click selection */}
+              <Line
+                x1={segStartX}
+                y1={segStartY}
+                x2={pt.endX}
+                y2={pt.endY}
+                stroke="transparent"
+                strokeWidth="18"
                 onPress={handleSvgPress}
               />
 
@@ -274,12 +328,13 @@ export const GearingChart: React.FC<GearingChartProps> = ({
                 r={isSelected ? 3.8 : 2.2}
                 fill={pt.color}
                 fillOpacity={isDimmed ? 0.25 : 1}
+                onPress={handleSvgPress}
               />
 
               {/* Gear Label */}
               <SvgText
-                x={Math.min(pt.endX, width - padRight - 6)}
-                y={pt.endY - 6}
+                x={labelPos.labelX}
+                y={labelPos.labelY}
                 fill={pt.color}
                 fillOpacity={isDimmed ? 0.35 : 1}
                 fontSize={isSelected ? '10' : '8.5'}
@@ -310,8 +365,8 @@ export const GearingChart: React.FC<GearingChartProps> = ({
                 strokeDasharray="4, 3"
               />
               <SvgText
-                x={Math.min(aeroX, width - padRight - 28)}
-                y={padTop + 11}
+                x={Math.min(Math.max(aeroX, padLeft + 26), width - padRight - 28)}
+                y={padTop + graphH - 6}
                 fill={THEME.accentSteel}
                 fontSize="8"
                 fontWeight="bold"
@@ -325,7 +380,9 @@ export const GearingChart: React.FC<GearingChartProps> = ({
       </Svg>
     </View>
   );
-};
+});
+
+GearingChart.displayName = 'GearingChart';
 
 const styles = StyleSheet.create({
   container: {
@@ -336,5 +393,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: THEME.border,
+  },
+  svgInteractive: {
+    cursor: 'pointer',
   },
 });

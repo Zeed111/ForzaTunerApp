@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import React, { useState, useRef, useEffect } from 'react';
+import { Animated, View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { THEME } from '../../theme';
 import { copyOrShareText } from '../../utils/shareTuneCard';
+import { FadeSlideIn, FAST_EASE } from '../../utils/motion';
 
 export interface TuneGaugeRowProps {
   label: string;
@@ -15,6 +16,8 @@ export interface TuneGaugeRowProps {
   subLabel?: string;
   subValue?: string;
   subColor?: string;
+  valueColor?: string;
+  isLast?: boolean;
 }
 
 function clampRatio(r: number): number {
@@ -22,7 +25,12 @@ function clampRatio(r: number): number {
   return Math.min(1, Math.max(0, r));
 }
 
-export const TuneGaugeRow: React.FC<TuneGaugeRowProps> = ({
+function ratioToPercent(r?: number): number {
+  if (r === undefined) return 3;
+  return Math.max(3, Math.round(clampRatio(r) * 100));
+}
+
+export const TuneGaugeRow: React.FC<TuneGaugeRowProps> = React.memo(({
   label,
   valueText,
   frontRatio,
@@ -33,8 +41,66 @@ export const TuneGaugeRow: React.FC<TuneGaugeRowProps> = ({
   subLabel,
   subValue,
   subColor = THEME.accentAmber,
+  valueColor = THEME.textPrimary,
+  isLast = false,
 }) => {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+  const frontPctAnim = useRef(new Animated.Value(ratioToPercent(frontRatio))).current;
+  const rearPctAnim = useRef(new Animated.Value(ratioToPercent(rearRatio))).current;
+  const singlePctAnim = useRef(new Animated.Value(ratioToPercent(singleRatio))).current;
+  const frontWidth = frontPctAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+  const rearWidth = rearPctAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+  const singleWidth = singlePctAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (frontRatio === undefined) return;
+    Animated.timing(frontPctAnim, {
+      toValue: ratioToPercent(frontRatio),
+      duration: 180,
+      easing: FAST_EASE,
+      useNativeDriver: false,
+    }).start();
+  }, [frontRatio, frontPctAnim]);
+
+  useEffect(() => {
+    if (rearRatio === undefined) return;
+    Animated.timing(rearPctAnim, {
+      toValue: ratioToPercent(rearRatio),
+      duration: 180,
+      easing: FAST_EASE,
+      useNativeDriver: false,
+    }).start();
+  }, [rearRatio, rearPctAnim]);
+
+  useEffect(() => {
+    if (singleRatio === undefined) return;
+    Animated.timing(singlePctAnim, {
+      toValue: ratioToPercent(singleRatio),
+      duration: 180,
+      easing: FAST_EASE,
+      useNativeDriver: false,
+    }).start();
+  }, [singleRatio, singlePctAnim]);
 
   const hasDual = frontRatio !== undefined && rearRatio !== undefined;
   const hasSingle = !hasDual && singleRatio !== undefined;
@@ -42,9 +108,18 @@ export const TuneGaugeRow: React.FC<TuneGaugeRowProps> = ({
   const handleTapCopy = async () => {
     const payload = Platform.OS === 'web' ? valueText : `${label} ${valueText}`;
     const ok = await copyOrShareText(payload);
+    if (!isMountedRef.current) return;
     if (ok) {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
       setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
+      copyTimerRef.current = setTimeout(() => {
+        if (isMountedRef.current) {
+          setCopied(false);
+        }
+        copyTimerRef.current = null;
+      }, 1200);
     }
   };
 
@@ -52,18 +127,26 @@ export const TuneGaugeRow: React.FC<TuneGaugeRowProps> = ({
     <TouchableOpacity
       activeOpacity={0.75}
       onPress={handleTapCopy}
-      style={[styles.rowContainer, copied && styles.rowContainerCopied]}
+      accessibilityRole="button"
+      accessibilityLabel={`Copy ${label} ${valueText}`}
+      style={[
+        styles.rowContainer,
+        isLast && styles.rowContainerLast,
+        copied && styles.rowContainerCopied,
+      ]}
     >
       <View style={styles.topRow}>
         <Text style={styles.outLabel}>{label}</Text>
         <View style={styles.valGroup}>
           {copied && (
-            <View style={styles.copiedBadge}>
-              <Check size={9} color={THEME.bgCanvas} strokeWidth={3} />
-              <Text style={styles.copiedBadgeText}>Copied</Text>
-            </View>
+            <FadeSlideIn offsetY={3} duration={130} initialOpacity={0.2}>
+              <View style={styles.copiedBadge}>
+                <Check size={9} color={THEME.bgCanvas} strokeWidth={3} />
+                <Text style={styles.copiedBadgeText}>Copied</Text>
+              </View>
+            </FadeSlideIn>
           )}
-          <Text style={styles.outVal}>{valueText}</Text>
+          <Text style={[styles.outVal, { color: valueColor }]}>{valueText}</Text>
         </View>
       </View>
 
@@ -72,23 +155,13 @@ export const TuneGaugeRow: React.FC<TuneGaugeRowProps> = ({
           <View style={styles.trackGroup}>
             <Text style={styles.tagF}>{frontTag}</Text>
             <View style={styles.trackBg}>
-              <View
-                style={[
-                  styles.fillF,
-                  { width: `${Math.max(3, Math.round(clampRatio(frontRatio!) * 100))}%` },
-                ]}
-              />
+              <Animated.View style={[styles.fillF, { width: frontWidth }]} />
             </View>
           </View>
           <View style={styles.trackGroup}>
             <Text style={styles.tagR}>{rearTag}</Text>
             <View style={styles.trackBg}>
-              <View
-                style={[
-                  styles.fillR,
-                  { width: `${Math.max(3, Math.round(clampRatio(rearRatio!) * 100))}%` },
-                ]}
-              />
+              <Animated.View style={[styles.fillR, { width: rearWidth }]} />
             </View>
           </View>
         </View>
@@ -97,12 +170,7 @@ export const TuneGaugeRow: React.FC<TuneGaugeRowProps> = ({
       {hasSingle && (
         <View style={styles.singleTrackWrap}>
           <View style={styles.trackBg}>
-            <View
-              style={[
-                styles.fillSingle,
-                { width: `${Math.max(3, Math.round(clampRatio(singleRatio!) * 100))}%` },
-              ]}
-            />
+            <Animated.View style={[styles.fillSingle, { width: singleWidth }]} />
           </View>
         </View>
       )}
@@ -115,7 +183,9 @@ export const TuneGaugeRow: React.FC<TuneGaugeRowProps> = ({
       ) : null}
     </TouchableOpacity>
   );
-};
+});
+
+TuneGaugeRow.displayName = 'TuneGaugeRow';
 
 const styles = StyleSheet.create({
   rowContainer: {
@@ -124,6 +194,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: THEME.border,
     borderRadius: 12,
+  },
+  rowContainerLast: {
+    borderBottomWidth: 0,
   },
   rowContainerCopied: {
     backgroundColor: THEME.accentSuccessDim,
