@@ -1,13 +1,17 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Modal,
   View,
+  ViewStyle,
   Text,
   TouchableOpacity,
   Pressable,
   ScrollView,
   StyleSheet,
+  Platform,
+  LayoutChangeEvent,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowRight, RotateCcw, Check, X, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { VehicleInputs } from '../../types/tuning';
 import { calculateTune } from '../../engine';
@@ -15,6 +19,15 @@ import { SYMPTOMS, computeTuneDoctorDiff } from '../../engine/tuneDoctorRules';
 import { useHorizontalDragScroll } from '../../hooks/useHorizontalDragScroll';
 import { t } from '../../i18n';
 import { THEME } from '../../theme';
+import { AnimatedModalCard } from '../../utils/motion';
+
+const WEB_OVERLAY_BLUR: ViewStyle | undefined =
+  Platform.OS === 'web'
+    ? ({
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
+      } as unknown as ViewStyle)
+    : undefined;
 
 export interface TuneDoctorModalProps {
   visible: boolean;
@@ -23,7 +36,7 @@ export interface TuneDoctorModalProps {
   onApplyFix: (newInputs: VehicleInputs, explanation: string) => void;
 }
 
-export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
+const TuneDoctorModalContent: React.FC<TuneDoctorModalProps> = ({
   visible,
   onClose,
   inputs,
@@ -31,6 +44,9 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
 }) => {
   const [selectedId, setSelectedId] = useState<string>(SYMPTOMS[0].id);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const pillLayoutsRef = useRef<Map<string, { x: number; width: number }>>(new Map());
+  const scrollViewportWidthRef = useRef(0);
 
   const {
     scrollRef,
@@ -38,15 +54,11 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
     canScrollLeft,
     canScrollRight,
     handleScroll,
+    handleLayout,
+    handleContentSizeChange,
     scrollBy,
     scrollToTarget,
   } = useHorizontalDragScroll(visible);
-
-  useEffect(() => {
-    if (!visible) {
-      setFeedbackMsg(null);
-    }
-  }, [visible]);
 
   const selectedIndex = SYMPTOMS.findIndex(s => s.id === selectedId);
   const currentSymptom = SYMPTOMS[selectedIndex >= 0 ? selectedIndex : 0];
@@ -67,7 +79,19 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
     if (hasMovedRef.current) return;
     setSelectedId(id);
     setFeedbackMsg(null);
-    scrollToTarget(Math.max(0, index * 175 - 40));
+    const pillLayout = pillLayoutsRef.current.get(id);
+    const viewportWidth = scrollViewportWidthRef.current;
+    if (pillLayout && viewportWidth > 0) {
+      const centeredX = Math.max(0, pillLayout.x + pillLayout.width / 2 - viewportWidth / 2);
+      scrollToTarget(centeredX);
+    } else {
+      scrollToTarget(Math.max(0, index * 175 - 40));
+    }
+  };
+
+  const handlePillScrollLayout = (event: LayoutChangeEvent) => {
+    scrollViewportWidthRef.current = event.nativeEvent.layout.width;
+    handleLayout(event);
   };
 
   const handleApply = () => {
@@ -88,15 +112,30 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
+    <Modal
+      visible={visible}
+      animationType="fade"
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View
+        style={[
+          styles.modalOverlay,
+          WEB_OVERLAY_BLUR,
+          {
+            paddingTop: Math.max(16, insets.top + 8),
+            paddingBottom: Math.max(16, insets.bottom + 8),
+          },
+        ]}
+      >
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
           accessibilityLabel="Dismiss modal"
         />
-        <View style={styles.modalContent}>
-          <View style={styles.sheetHandle} />
+        <AnimatedModalCard style={styles.modalContent}>
           {/* Header */}
           <View style={styles.headerRow}>
             <View style={{ flex: 1, paddingRight: 8 }}>
@@ -108,9 +147,14 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
                   </View>
                 )}
               </View>
-              <Text style={styles.modalSubtitle}>{'Handling Diagnostics & Instant Fixes'}</Text>
+              <Text style={styles.modalSubtitle}>{t('doctorSubtitle')}</Text>
             </View>
-            <TouchableOpacity style={styles.closeBtnSmall} onPress={onClose}>
+            <TouchableOpacity
+              style={styles.closeBtnSmall}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel={t('close')}
+            >
               <X size={14} color={THEME.textSecondary} strokeWidth={2.5} />
             </TouchableOpacity>
           </View>
@@ -121,6 +165,7 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
               style={[styles.arrowBtn, !canScrollLeft && styles.arrowBtnDisabled]}
               disabled={!canScrollLeft}
               onPress={() => scrollBy(-180)}
+              accessibilityRole="button"
               accessibilityLabel="Scroll options left"
             >
               <ChevronLeft size={16} color={canScrollLeft ? THEME.accentBrand : THEME.textMuted} strokeWidth={2.5} />
@@ -132,6 +177,8 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
               showsHorizontalScrollIndicator={false}
               style={styles.pillScroll}
               contentContainerStyle={styles.pillScrollContent}
+              onLayout={handlePillScrollLayout}
+              onContentSizeChange={handleContentSizeChange}
               onScroll={handleScroll}
               scrollEventThrottle={16}
             >
@@ -144,8 +191,15 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
                       styles.symptomPill,
                       isSelected && [styles.symptomPillSelected, { borderColor: s.badgeColor }],
                     ]}
+                    onLayout={e => {
+                      const { x, width } = e.nativeEvent.layout;
+                      pillLayoutsRef.current.set(s.id, { x, width });
+                    }}
                     onPress={() => handleSelectSymptom(s.id, idx)}
                     activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={t(s.titleKey)}
+                    accessibilityState={{ selected: isSelected }}
                   >
                     <View style={[styles.badge, { backgroundColor: s.badgeColor }]}>
                       <Text style={styles.badgeText}>{s.badge}</Text>
@@ -162,6 +216,7 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
               style={[styles.arrowBtn, !canScrollRight && styles.arrowBtnDisabled]}
               disabled={!canScrollRight}
               onPress={() => scrollBy(180)}
+              accessibilityRole="button"
               accessibilityLabel="Scroll options right"
             >
               <ChevronRight size={16} color={canScrollRight ? THEME.accentBrand : THEME.textMuted} strokeWidth={2.5} />
@@ -176,12 +231,20 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
                 return (
                   <TouchableOpacity
                     key={s.id}
-                    style={[
-                      styles.dot,
-                      isSelected && [styles.dotActive, { backgroundColor: s.badgeColor }],
-                    ]}
+                    style={styles.dotTouchTarget}
+                    hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
                     onPress={() => handleSelectSymptom(s.id, idx)}
-                  />
+                    accessibilityRole="button"
+                    accessibilityLabel={t(s.titleKey)}
+                    accessibilityState={{ selected: isSelected }}
+                  >
+                    <View
+                      style={[
+                        styles.dot,
+                        isSelected && [styles.dotActive, { backgroundColor: s.badgeColor }],
+                      ]}
+                    />
+                  </TouchableOpacity>
                 );
               })}
             </View>
@@ -267,41 +330,38 @@ export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = ({
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </AnimatedModalCard>
       </View>
     </Modal>
   );
 };
 
+export const TuneDoctorModal: React.FC<TuneDoctorModalProps> = React.memo(
+  function TuneDoctorModal(props) {
+    if (!props.visible) return null;
+    return <TuneDoctorModalContent {...props} />;
+  }
+);
+
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(10, 12, 16, 0.84)',
+    backgroundColor: 'rgba(10, 12, 16, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    paddingHorizontal: 16,
   },
   modalContent: {
     width: '100%',
     maxWidth: 560,
-    height: '88%',
-    maxHeight: 680,
-    minHeight: 420,
+    maxHeight: '92%',
+    flexShrink: 1,
     backgroundColor: THEME.bgCard,
     borderWidth: 1,
     borderColor: THEME.borderStrong,
     borderRadius: 28,
     padding: 18,
-    paddingTop: 12,
     flexDirection: 'column',
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: THEME.borderStrong,
-    alignSelf: 'center',
-    marginBottom: 12,
   },
   headerRow: {
     flexDirection: 'row',
@@ -380,7 +440,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgElevated,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 12,
+    borderRadius: 999,
     paddingVertical: 7,
     paddingHorizontal: 11,
     gap: 6,
@@ -409,13 +469,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 32,
-    marginBottom: 10,
+    paddingHorizontal: 14,
+    marginBottom: 8,
   },
   dotsContainer: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 2,
     alignItems: 'center',
+  },
+  dotTouchTarget: {
+    minWidth: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dot: {
     width: 6,
@@ -434,8 +500,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   detailScroll: {
-    flex: 1,
-    minHeight: 200,
+    flexShrink: 1,
     marginBottom: 10,
   },
   detailScrollContent: {

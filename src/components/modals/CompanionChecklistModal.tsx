@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
+  Animated,
   Modal,
   View,
+  ViewStyle,
   Text,
   TouchableOpacity,
   Pressable,
@@ -9,11 +11,22 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
-import { Check, Copy, Share2, X } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Check, Copy, Eye, EyeOff, Share2, X } from 'lucide-react-native';
 import { TuneResult, VehicleInputs } from '../../types/tuning';
 import { copyOrShareText, formatShareableTuneCard } from '../../utils/shareTuneCard';
+import { useHorizontalDragScroll } from '../../hooks/useHorizontalDragScroll';
 import { t } from '../../i18n';
 import { THEME } from '../../theme';
+import { AnimatedModalCard, FAST_EASE } from '../../utils/motion';
+
+const WEB_OVERLAY_BLUR: ViewStyle | undefined =
+  Platform.OS === 'web'
+    ? ({
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
+      } as unknown as ViewStyle)
+    : undefined;
 
 export interface CompanionChecklistModalProps {
   visible: boolean;
@@ -34,7 +47,7 @@ interface ChecklistItem {
   subValue?: string;
 }
 
-export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = ({
+const CompanionChecklistModalContent: React.FC<CompanionChecklistModalProps> = ({
   visible,
   onClose,
   tune,
@@ -47,6 +60,32 @@ export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = (
   const [internalCheckedIds, setInternalCheckedIds] = useState<Set<string>>(new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedCard, setCopiedCard] = useState(false);
+  const [hideApplied, setHideApplied] = useState(false);
+  const [selectedJumpCat, setSelectedJumpCat] = useState<string | null>(null);
+
+  const insets = useSafeAreaInsets();
+  const scrollAreaRef = useRef<ScrollView>(null);
+  const sectionYRef = useRef<Map<string, number>>(new Map());
+  const copiedIdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copiedCardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+
+  const {
+    scrollRef: jumpScrollRef,
+    hasMovedRef: jumpHasMovedRef,
+    handleScroll: handleJumpScroll,
+    handleLayout: handleJumpLayout,
+    handleContentSizeChange: handleJumpContentSizeChange,
+  } = useHorizontalDragScroll(visible);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copiedIdTimerRef.current) clearTimeout(copiedIdTimerRef.current);
+      if (copiedCardTimerRef.current) clearTimeout(copiedCardTimerRef.current);
+    };
+  }, []);
 
   const activeCheckedIds = controlledCheckedIds ?? internalCheckedIds;
 
@@ -59,6 +98,32 @@ export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = (
   const catAero = t('catAero');
   const catBrakes = t('catBrakes');
   const catDiff = t('catDiff');
+
+  const jumpLabels = useMemo(
+    () =>
+      new Map<string, string>([
+        [catTires, '1. Tires'],
+        [catGearing, '2. Gearing'],
+        [catAlignment, '3. Alignment'],
+        [catArbs, '4. ARBs'],
+        [catSprings, '5. Springs'],
+        [catDamping, '6. Damping'],
+        [catAero, '7. Aero'],
+        [catBrakes, '8. Brakes'],
+        [catDiff, '9. Diff'],
+      ]),
+    [
+      catTires,
+      catGearing,
+      catAlignment,
+      catArbs,
+      catSprings,
+      catDamping,
+      catAero,
+      catBrakes,
+      catDiff,
+    ]
+  );
 
   // Build the items in the exact Forza garage sequence
   const items: ChecklistItem[] = [
@@ -261,6 +326,20 @@ export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = (
   const totalCount = items.length;
   const checkedCount = items.filter(i => activeCheckedIds.has(i.id)).length;
   const pct = totalCount > 0 ? Math.round((checkedCount / totalCount) * 100) : 0;
+  const progressAnim = useRef(new Animated.Value(pct)).current;
+  const progressWidth = progressAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  useEffect(() => {
+    Animated.timing(progressAnim, {
+      toValue: pct,
+      duration: 180,
+      easing: FAST_EASE,
+      useNativeDriver: false,
+    }).start();
+  }, [pct, progressAnim]);
 
   const toggleCheck = (id: string) => {
     if (onToggleCheck) {
@@ -279,18 +358,26 @@ export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = (
   };
 
   const handleCopy = async (id: string, text: string) => {
-    await copyOrShareText(text);
+    const ok = await copyOrShareText(text);
+    if (!ok || !isMountedRef.current) return;
+    if (copiedIdTimerRef.current) clearTimeout(copiedIdTimerRef.current);
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
+    copiedIdTimerRef.current = setTimeout(() => {
+      setCopiedId(null);
+      copiedIdTimerRef.current = null;
+    }, 1500);
   };
 
   const handleCopyTuneCard = async () => {
     const cardText = formatShareableTuneCard(inputs, tune);
     const ok = await copyOrShareText(cardText);
-    if (ok) {
-      setCopiedCard(true);
-      setTimeout(() => setCopiedCard(false), 1800);
-    }
+    if (!ok || !isMountedRef.current) return;
+    if (copiedCardTimerRef.current) clearTimeout(copiedCardTimerRef.current);
+    setCopiedCard(true);
+    copiedCardTimerRef.current = setTimeout(() => {
+      setCopiedCard(false);
+      copiedCardTimerRef.current = null;
+    }, 1800);
   };
 
   const handleCheckAll = () => {
@@ -310,18 +397,45 @@ export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = (
     }
   };
 
-  const categories = Array.from(new Set(items.map(i => i.category)));
+  const visibleItems = hideApplied
+    ? items.filter(i => !activeCheckedIds.has(i.id))
+    : items;
+  const visibleCategories = Array.from(new Set(visibleItems.map(i => i.category)));
+
+  const handleJumpToCategory = (cat: string) => {
+    if (jumpHasMovedRef.current) return;
+    setSelectedJumpCat(cat);
+    const y = sectionYRef.current.get(cat);
+    if (y !== undefined) {
+      scrollAreaRef.current?.scrollTo({ y, animated: true });
+    }
+  };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
+    <Modal
+      visible={visible}
+      animationType="fade"
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View
+        style={[
+          styles.modalOverlay,
+          WEB_OVERLAY_BLUR,
+          {
+            paddingTop: Math.max(16, insets.top + 8),
+            paddingBottom: Math.max(16, insets.bottom + 8),
+          },
+        ]}
+      >
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
           accessibilityLabel="Dismiss modal"
         />
-        <View style={styles.modalContent}>
-          <View style={styles.sheetHandle} />
+        <AnimatedModalCard style={styles.modalContent}>
           {/* Header */}
           <View style={styles.headerRow}>
             <View style={{ flex: 1, paddingRight: 8 }}>
@@ -330,14 +444,19 @@ export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = (
                 {t('appliedProgress', { checked: checkedCount, total: totalCount, pct })}
               </Text>
             </View>
-            <TouchableOpacity style={styles.closeBtnSmall} onPress={onClose}>
+            <TouchableOpacity
+              style={styles.closeBtnSmall}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel={t('close')}
+            >
               <X size={14} color={THEME.textSecondary} strokeWidth={2.5} />
             </TouchableOpacity>
           </View>
 
           {/* Progress Bar */}
           <View style={styles.progressTrack}>
-            <View style={[styles.progressBar, { width: `${pct}%` }]} />
+            <Animated.View style={[styles.progressBar, { width: progressWidth }]} />
           </View>
 
           {/* Quick Actions */}
@@ -345,6 +464,8 @@ export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = (
             <TouchableOpacity
               style={[styles.copyCardBtn, copiedCard && styles.copyCardBtnCopied]}
               onPress={handleCopyTuneCard}
+              accessibilityRole="button"
+              accessibilityLabel={copiedCard ? t('tuneCardCopied') : t('copyTuneCard')}
             >
               {copiedCard ? (
                 <Check size={12} color={THEME.bgCanvas} strokeWidth={2.8} />
@@ -359,123 +480,213 @@ export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = (
             </TouchableOpacity>
 
             <View style={styles.toolbarRight}>
-              <TouchableOpacity style={styles.toolBtn} onPress={handleCheckAll}>
+              <TouchableOpacity
+                style={[styles.toolBtn, hideApplied && styles.toolBtnActive]}
+                onPress={() => setHideApplied(prev => !prev)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: hideApplied }}
+                accessibilityLabel={hideApplied ? t('showAllItems') : t('hideApplied')}
+              >
+                <View style={styles.toolBtnInner}>
+                  {hideApplied ? (
+                    <Eye size={12} color={THEME.accentBrand} strokeWidth={2.4} />
+                  ) : (
+                    <EyeOff size={12} color={THEME.textSecondary} strokeWidth={2.2} />
+                  )}
+                  <Text style={[styles.toolBtnText, hideApplied && styles.toolBtnTextActive]}>
+                    {hideApplied ? t('showAllItems') : t('hideApplied')}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.toolBtn}
+                onPress={handleCheckAll}
+                accessibilityRole="button"
+                accessibilityLabel={t('checkAll')}
+              >
                 <Text style={styles.toolBtnText}>{t('checkAll')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.toolBtn} onPress={handleReset}>
+              <TouchableOpacity
+                style={styles.toolBtn}
+                onPress={handleReset}
+                accessibilityRole="button"
+                accessibilityLabel={t('reset')}
+              >
                 <Text style={styles.toolBtnText}>{t('reset')}</Text>
               </TouchableOpacity>
             </View>
           </View>
 
+          {/* Horizontal Category Jump Bar */}
+          {visibleCategories.length > 0 ? (
+            <ScrollView
+              ref={jumpScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.jumpBarScroll}
+              contentContainerStyle={styles.jumpBarContent}
+              onLayout={handleJumpLayout}
+              onContentSizeChange={handleJumpContentSizeChange}
+              onScroll={handleJumpScroll}
+              scrollEventThrottle={16}
+            >
+              {visibleCategories.map(cat => {
+                const isSelected = selectedJumpCat === cat;
+                const jumpLabel = jumpLabels.get(cat) || cat;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    style={[styles.jumpPill, isSelected && styles.jumpPillActive]}
+                    onPress={() => handleJumpToCategory(cat)}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={jumpLabel}
+                  >
+                    <Text style={[styles.jumpPillText, isSelected && styles.jumpPillTextActive]}>
+                      {jumpLabel}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
           {/* Checklist Items Scroll */}
-          <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
-            {categories.map(cat => {
-              const catItems = items.filter(i => i.category === cat);
-              return (
-                <View key={cat} style={styles.categorySection}>
-                  <Text style={styles.categoryHeader}>{cat}</Text>
-                  {catItems.map(item => {
-                    const isChecked = activeCheckedIds.has(item.id);
-                    const isCopied = copiedId === item.id;
-                    return (
-                      <TouchableOpacity
-                        key={item.id}
-                        activeOpacity={0.7}
-                        style={[styles.itemRow, isChecked && styles.itemRowChecked]}
-                        onPress={() => toggleCheck(item.id)}
-                      >
-                        {/* Checkbox box */}
-                        <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
-                          {isChecked && <Check size={12} color={THEME.bgCanvas} strokeWidth={3} />}
-                        </View>
-
-                        {/* Labels & Values */}
-                        <View style={styles.itemInfo}>
-                          <Text
-                            style={[
-                              styles.itemLabel,
-                              isChecked && styles.itemLabelChecked,
-                            ]}
-                          >
-                            {item.label}
-                          </Text>
-                          {item.subValue ? (
-                            <Text style={styles.itemSubValue}>{item.subValue}</Text>
-                          ) : null}
-                        </View>
-
-                        <Text
-                          style={[
-                            styles.itemValue,
-                            isChecked && styles.itemValueChecked,
-                          ]}
-                        >
-                          {item.value}
-                        </Text>
-
-                        {/* Copy Button */}
-                        <TouchableOpacity
-                          style={[styles.copyBtn, isCopied && styles.copyBtnCopied]}
-                          onPress={e => {
-                            e.stopPropagation?.();
-                            handleCopy(item.id, item.value);
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.copyBtnText,
-                              isCopied && styles.copyBtnTextCopied,
-                            ]}
-                          >
-                            {isCopied ? t('copied') : t('copy')}
-                          </Text>
-                        </TouchableOpacity>
-                      </TouchableOpacity>
-                    );
-                  })}
+          <ScrollView
+            ref={scrollAreaRef}
+            style={styles.scrollArea}
+            showsVerticalScrollIndicator={false}
+          >
+            {visibleCategories.length === 0 ? (
+              <View style={styles.emptyFilterState}>
+                <View style={styles.emptyFilterIcon}>
+                  <Check size={20} color={THEME.accentSuccess} strokeWidth={2.8} />
                 </View>
-              );
-            })}
+                <Text style={styles.emptyFilterTitle}>
+                  {t('appliedProgress', { checked: checkedCount, total: totalCount, pct })}
+                </Text>
+                <TouchableOpacity
+                  style={styles.emptyFilterBtn}
+                  onPress={() => setHideApplied(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('showAllItems')}
+                >
+                  <Text style={styles.emptyFilterBtnText}>{t('showAllItems')}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              visibleCategories.map(cat => {
+                const catItems = visibleItems.filter(i => i.category === cat);
+                return (
+                  <View
+                    key={cat}
+                    style={styles.categorySection}
+                    onLayout={e => {
+                      sectionYRef.current.set(cat, e.nativeEvent.layout.y);
+                    }}
+                  >
+                    <Text style={styles.categoryHeader}>{cat}</Text>
+                    {catItems.map(item => {
+                      const isChecked = activeCheckedIds.has(item.id);
+                      const isCopied = copiedId === item.id;
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          activeOpacity={0.7}
+                          style={[styles.itemRow, isChecked && styles.itemRowChecked]}
+                          onPress={() => toggleCheck(item.id)}
+                        >
+                          {/* Checkbox box */}
+                          <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
+                            {isChecked && <Check size={12} color={THEME.bgCanvas} strokeWidth={3} />}
+                          </View>
+
+                          {/* Labels & Values */}
+                          <View style={styles.itemInfo}>
+                            <Text
+                              style={[
+                                styles.itemLabel,
+                                isChecked && styles.itemLabelChecked,
+                              ]}
+                            >
+                              {item.label}
+                            </Text>
+                            {item.subValue ? (
+                              <Text style={styles.itemSubValue}>{item.subValue}</Text>
+                            ) : null}
+                          </View>
+
+                          <Text
+                            style={[
+                              styles.itemValue,
+                              isChecked && styles.itemValueChecked,
+                            ]}
+                          >
+                            {item.value}
+                          </Text>
+
+                          {/* Copy Button */}
+                          <TouchableOpacity
+                            style={[styles.copyBtn, isCopied && styles.copyBtnCopied]}
+                            onPress={e => {
+                              e.stopPropagation?.();
+                              handleCopy(item.id, item.value);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.copyBtnText,
+                                isCopied && styles.copyBtnTextCopied,
+                              ]}
+                            >
+                              {isCopied ? t('copied') : t('copy')}
+                            </Text>
+                          </TouchableOpacity>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                );
+              })
+            )}
           </ScrollView>
 
           {/* Close button */}
           <TouchableOpacity style={styles.bottomCloseBtn} onPress={onClose}>
             <Text style={styles.bottomCloseBtnText}>{t('doneTuning')}</Text>
           </TouchableOpacity>
-        </View>
+        </AnimatedModalCard>
       </View>
     </Modal>
   );
 };
 
+export const CompanionChecklistModal: React.FC<CompanionChecklistModalProps> = React.memo(
+  function CompanionChecklistModal(props) {
+    if (!props.visible) return null;
+    return <CompanionChecklistModalContent {...props} />;
+  }
+);
+
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(10, 12, 16, 0.84)',
+    backgroundColor: 'rgba(10, 12, 16, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    paddingHorizontal: 16,
   },
   modalContent: {
     width: '100%',
     maxWidth: 560,
-    height: '92%',
+    maxHeight: '92%',
+    flexShrink: 1,
     backgroundColor: THEME.bgCard,
     borderWidth: 1,
     borderColor: THEME.borderStrong,
     borderRadius: 28,
     padding: 18,
-    paddingTop: 12,
     flexDirection: 'column',
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: THEME.borderStrong,
-    alignSelf: 'center',
-    marginBottom: 12,
   },
   headerRow: {
     flexDirection: 'row',
@@ -529,6 +740,7 @@ const styles = StyleSheet.create({
   },
   toolbarRight: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
   },
   copyCardBtn: {
@@ -555,21 +767,101 @@ const styles = StyleSheet.create({
     color: THEME.bgCanvas,
   },
   toolBtn: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 7,
     backgroundColor: THEME.bgElevated,
     borderWidth: 1,
     borderColor: THEME.border,
     borderRadius: 999,
   },
+  toolBtnActive: {
+    backgroundColor: THEME.accentBrandDim,
+    borderColor: THEME.accentBrand,
+  },
+  toolBtnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   toolBtnText: {
     color: THEME.textSecondary,
     fontSize: 11.5,
     fontWeight: '700',
   },
+  toolBtnTextActive: {
+    color: THEME.accentBrand,
+    fontWeight: '800',
+  },
+  jumpBarScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 10,
+  },
+  jumpBarContent: {
+    gap: 6,
+    paddingVertical: 2,
+    alignItems: 'center',
+  },
+  jumpPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: THEME.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.border,
+  },
+  jumpPillActive: {
+    backgroundColor: THEME.accentAmberDim,
+    borderColor: THEME.accentAmber,
+  },
+  jumpPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+  },
+  jumpPillTextActive: {
+    color: THEME.accentAmber,
+    fontWeight: '800',
+  },
   scrollArea: {
-    flex: 1,
+    flexShrink: 1,
     marginBottom: 12,
+  },
+  emptyFilterState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 32,
+    paddingHorizontal: 16,
+    gap: 10,
+  },
+  emptyFilterIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 999,
+    backgroundColor: THEME.accentSuccessDim,
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyFilterTitle: {
+    color: THEME.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  emptyFilterBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: THEME.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.borderStrong,
+  },
+  emptyFilterBtnText: {
+    color: THEME.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
   },
   categorySection: {
     marginBottom: 14,

@@ -2,16 +2,28 @@ import React, { useState, useEffect } from 'react';
 import {
   Modal,
   View,
+  ViewStyle,
   Text,
   TouchableOpacity,
   Pressable,
   ScrollView,
   StyleSheet,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookOpen, Layers, Sliders, Check, X } from 'lucide-react-native';
 import { CarCategory, VehicleInputs } from '../../types/tuning';
 import { THEME } from '../../theme';
 import { t } from '../../i18n';
+import { AnimatedModalCard } from '../../utils/motion';
+
+const WEB_OVERLAY_BLUR: ViewStyle | undefined =
+  Platform.OS === 'web'
+    ? ({
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
+      } as unknown as ViewStyle)
+    : undefined;
 
 export type GuideSectionTab = 'all' | 'category' | 'bias';
 
@@ -204,7 +216,7 @@ const BIAS_RANGE_GUIDES: BiasRangeGuideItem[] = [
   },
 ];
 
-export const TuningGuideModal: React.FC<TuningGuideModalProps> = ({
+const TuningGuideModalContent: React.FC<TuningGuideModalProps> = ({
   visible,
   initialTab = 'all',
   onClose,
@@ -212,6 +224,7 @@ export const TuningGuideModal: React.FC<TuningGuideModalProps> = ({
   onSelectCategory,
   onSelectBias,
 }) => {
+  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<GuideSectionTab>(initialTab);
 
   useEffect(() => {
@@ -228,15 +241,30 @@ export const TuningGuideModal: React.FC<TuningGuideModalProps> = ({
   const showBiasSection = activeTab === 'all' || activeTab === 'bias';
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
+    <Modal
+      visible={visible}
+      animationType="fade"
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View
+        style={[
+          styles.modalOverlay,
+          WEB_OVERLAY_BLUR,
+          {
+            paddingTop: Math.max(14, insets.top + 8),
+            paddingBottom: Math.max(14, insets.bottom + 8),
+          },
+        ]}
+      >
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
           accessibilityLabel="Dismiss tuning guide modal"
         />
-        <View style={styles.modalContent}>
-          <View style={styles.sheetHandle} />
+        <AnimatedModalCard style={styles.modalContent}>
 
           {/* Header */}
           <View style={styles.headerRow}>
@@ -520,41 +548,38 @@ export const TuningGuideModal: React.FC<TuningGuideModalProps> = ({
               <Text style={styles.doneBtnText}>{t('close')}</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </AnimatedModalCard>
       </View>
     </Modal>
   );
 };
 
+export const TuningGuideModal: React.FC<TuningGuideModalProps> = React.memo(
+  function TuningGuideModal(props) {
+    if (!props.visible) return null;
+    return <TuningGuideModalContent {...props} />;
+  }
+);
+
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(10, 12, 16, 0.84)',
+    backgroundColor: 'rgba(10, 12, 16, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 14,
+    paddingHorizontal: 14,
   },
   modalContent: {
     width: '100%',
     maxWidth: 620,
-    height: '90%',
-    maxHeight: 740,
-    minHeight: 440,
+    maxHeight: '92%',
+    flexShrink: 1,
     backgroundColor: THEME.bgCard,
     borderWidth: 1,
     borderColor: THEME.borderStrong,
     borderRadius: 28,
     padding: 18,
-    paddingTop: 12,
     flexDirection: 'column',
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: THEME.borderStrong,
-    alignSelf: 'center',
-    marginBottom: 12,
   },
   headerRow: {
     flexDirection: 'row',
@@ -659,7 +684,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   bodyScroll: {
-    flex: 1,
+    flexShrink: 1,
   },
   bodyScrollContent: {
     paddingBottom: 12,
