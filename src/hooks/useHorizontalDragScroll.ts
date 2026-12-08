@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect } from 'react';
-import { Platform, ScrollView } from 'react-native';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { LayoutChangeEvent, Platform, ScrollView } from 'react-native';
 
 interface WebScrollableRef {
   getScrollableNode?: () => HTMLElement;
@@ -11,8 +11,20 @@ export function useHorizontalDragScroll(active: boolean) {
   const scrollRef = useRef<ScrollView>(null);
   const isDraggingRef = useRef(false);
   const hasMovedRef = useRef(false);
+  const scrollXRef = useRef(0);
+  const contentWidthRef = useRef(0);
+  const layoutWidthRef = useRef(0);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(true);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollIndicators = useCallback(() => {
+    const x = scrollXRef.current;
+    const contentWidth = contentWidthRef.current;
+    const layoutWidth = layoutWidthRef.current;
+    const hasOverflow = layoutWidth > 0 && contentWidth > layoutWidth + 6;
+    setCanScrollLeft(hasOverflow && x > 6);
+    setCanScrollRight(hasOverflow && x < contentWidth - layoutWidth - 6);
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !active) return;
@@ -28,6 +40,13 @@ export function useHorizontalDragScroll(active: boolean) {
 
     const node = getScrollNode();
     if (!node) return;
+
+    if (node.clientWidth > 0) {
+      layoutWidthRef.current = node.clientWidth;
+      contentWidthRef.current = node.scrollWidth;
+      scrollXRef.current = node.scrollLeft;
+      updateScrollIndicators();
+    }
 
     let isDown = false;
     let startX = 0;
@@ -67,6 +86,13 @@ export function useHorizontalDragScroll(active: boolean) {
 
     const handleWheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaY) > 0 && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+        const maxScroll = node.scrollWidth - node.clientWidth;
+        if (maxScroll <= 2) return;
+        const scrollingRight = e.deltaY > 0;
+        const canMove = scrollingRight
+          ? node.scrollLeft < maxScroll - 1
+          : node.scrollLeft > 1;
+        if (!canMove) return;
         e.preventDefault();
         node.scrollLeft += e.deltaY;
       }
@@ -84,23 +110,41 @@ export function useHorizontalDragScroll(active: boolean) {
       window.removeEventListener('mouseup', handleMouseUp);
       node.removeEventListener('wheel', handleWheel);
     };
-  }, [active]);
+  }, [active, updateScrollIndicators]);
 
-  const handleScroll = (event: {
-    nativeEvent: {
-      contentOffset: { x: number };
-      contentSize: { width: number };
-      layoutMeasurement: { width: number };
-    };
-  }) => {
-    const x = event.nativeEvent.contentOffset.x;
-    const contentWidth = event.nativeEvent.contentSize.width;
-    const layoutWidth = event.nativeEvent.layoutMeasurement.width;
-    setCanScrollLeft(x > 6);
-    setCanScrollRight(x < contentWidth - layoutWidth - 6);
-  };
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      layoutWidthRef.current = event.nativeEvent.layout.width;
+      updateScrollIndicators();
+    },
+    [updateScrollIndicators]
+  );
 
-  const scrollBy = (offset: number) => {
+  const handleContentSizeChange = useCallback(
+    (contentWidth: number) => {
+      contentWidthRef.current = contentWidth;
+      updateScrollIndicators();
+    },
+    [updateScrollIndicators]
+  );
+
+  const handleScroll = useCallback(
+    (event: {
+      nativeEvent: {
+        contentOffset: { x: number };
+        contentSize: { width: number };
+        layoutMeasurement: { width: number };
+      };
+    }) => {
+      scrollXRef.current = event.nativeEvent.contentOffset.x;
+      contentWidthRef.current = event.nativeEvent.contentSize.width;
+      layoutWidthRef.current = event.nativeEvent.layoutMeasurement.width;
+      updateScrollIndicators();
+    },
+    [updateScrollIndicators]
+  );
+
+  const scrollBy = useCallback((offset: number) => {
     if (Platform.OS === 'web') {
       const scrollEl = scrollRef.current as unknown as WebScrollableRef | null;
       const node = scrollEl?.getScrollableNode?.() || (scrollEl as unknown as HTMLElement);
@@ -109,10 +153,16 @@ export function useHorizontalDragScroll(active: boolean) {
         return;
       }
     }
-    scrollRef.current?.scrollTo({ x: offset > 0 ? 500 : 0, animated: true });
-  };
+    const hasMeasurements = contentWidthRef.current > 0 && layoutWidthRef.current > 0;
+    const maxScroll = hasMeasurements
+      ? Math.max(0, contentWidthRef.current - layoutWidthRef.current)
+      : Number.POSITIVE_INFINITY;
+    const targetX = Math.max(0, Math.min(maxScroll, scrollXRef.current + offset));
+    scrollXRef.current = targetX;
+    scrollRef.current?.scrollTo({ x: targetX, animated: true });
+  }, []);
 
-  const scrollToTarget = (targetX: number) => {
+  const scrollToTarget = useCallback((targetX: number) => {
     if (Platform.OS === 'web') {
       const scrollEl = scrollRef.current as unknown as WebScrollableRef | null;
       const node = scrollEl?.getScrollableNode?.() || (scrollEl as unknown as HTMLElement);
@@ -121,14 +171,17 @@ export function useHorizontalDragScroll(active: boolean) {
         return;
       }
     }
+    scrollXRef.current = targetX;
     scrollRef.current?.scrollTo({ x: targetX, animated: true });
-  };
+  }, []);
 
   return {
     scrollRef,
     hasMovedRef,
     canScrollLeft,
     canScrollRight,
+    handleLayout,
+    handleContentSizeChange,
     handleScroll,
     scrollBy,
     scrollToTarget,

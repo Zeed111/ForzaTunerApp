@@ -1,9 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Alert } from 'react-native';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Alert, AppState, AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  ConfirmDialogConfig,
   DEFAULT_INPUTS,
-  TuneResult,
   UnitSystem,
   VehicleInputs,
 } from '../types/tuning';
@@ -12,14 +12,39 @@ import { convertInputsUnitSystem, FORZA_SPRING_TO_LB_IN } from '../utils/units';
 import { t } from '../i18n';
 
 const STORAGE_KEY_STATE = 'fh_tuner_app_state';
+const STATE_SAVE_DEBOUNCE_MS = 350;
 
-export function useTunerState() {
+export interface UseTunerStateOptions {
+  onRequestConfirm?: (cfg: ConfirmDialogConfig) => void;
+}
+
+export function useTunerState(options?: UseTunerStateOptions) {
+  const onRequestConfirm = options?.onRequestConfirm;
   const [inputs, setInputs] = useState<VehicleInputs>(DEFAULT_INPUTS);
-  const [tune, setTune] = useState<TuneResult>(() => calculateTune(DEFAULT_INPUTS));
   const [isHydrated, setIsHydrated] = useState(false);
   const [powerUnit, setPowerUnit] = useState<'hp' | 'ps'>('hp');
   const [selectedGear, setSelectedGear] = useState<number | null>(null);
   const [checklistCheckedIds, setChecklistCheckedIds] = useState<Set<string>>(new Set());
+
+  const tune = useMemo(() => calculateTune(inputs), [inputs]);
+
+  const inputsRef = useRef<VehicleInputs>(inputs);
+  const isHydratedRef = useRef<boolean>(isHydrated);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyRef = useRef<boolean>(false);
+
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (dirtyRef.current && isHydratedRef.current) {
+      dirtyRef.current = false;
+      AsyncStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(inputsRef.current)).catch(
+        console.error
+      );
+    }
+  }, []);
 
   useEffect(() => {
     const hydrate = async () => {
@@ -39,15 +64,51 @@ export function useTunerState() {
   }, []);
 
   useEffect(() => {
-    const nextTune = calculateTune(inputs);
-    setTune(nextTune);
     setSelectedGear(prev =>
-      prev != null && prev >= nextTune.gearRatios.length ? null : prev
+      prev != null && prev >= tune.gearRatios.length ? null : prev
     );
-    if (isHydrated) {
-      AsyncStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(inputs)).catch(console.error);
+  }, [tune.gearRatios.length]);
+
+  useEffect(() => {
+    inputsRef.current = inputs;
+    isHydratedRef.current = isHydrated;
+    if (!isHydrated) return;
+
+    dirtyRef.current = true;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
     }
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      dirtyRef.current = false;
+      AsyncStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(inputsRef.current)).catch(
+        console.error
+      );
+    }, STATE_SAVE_DEBOUNCE_MS);
   }, [inputs, isHydrated]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        flushPendingSave();
+      }
+    });
+
+    const handlePageHide = () => {
+      flushPendingSave();
+    };
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', handlePageHide);
+    }
+
+    return () => {
+      sub.remove();
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pagehide', handlePageHide);
+      }
+      flushPendingSave();
+    };
+  }, [flushPendingSave]);
 
   const updateNumeric = useCallback((key: keyof VehicleInputs, val: number) => {
     setInputs(prev => ({ ...prev, [key]: val }));
@@ -95,18 +156,32 @@ export function useTunerState() {
   }, []);
 
   const handleReset = useCallback(() => {
+    const performReset = () => {
+      setInputs(DEFAULT_INPUTS);
+      setChecklistCheckedIds(new Set());
+    };
+
+    if (onRequestConfirm) {
+      onRequestConfirm({
+        title: t('resetDefaultsTitle'),
+        message: t('resetDefaultsConfirm'),
+        confirmLabel: t('reset'),
+        cancelLabel: t('cancel'),
+        destructive: true,
+        onConfirm: performReset,
+      });
+      return;
+    }
+
     Alert.alert(t('resetDefaultsTitle'), t('resetDefaultsConfirm'), [
       { text: t('cancel'), style: 'cancel' },
       {
         text: t('reset'),
         style: 'destructive',
-        onPress: () => {
-          setInputs(DEFAULT_INPUTS);
-          setChecklistCheckedIds(new Set());
-        },
+        onPress: performReset,
       },
     ]);
-  }, []);
+  }, [onRequestConfirm]);
 
   return {
     inputs,

@@ -42,12 +42,38 @@ export function formatShareableTuneCard(inputs: VehicleInputs, tune: TuneResult)
 
 export async function copyOrShareText(text: string): Promise<boolean> {
   try {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      await Share.share({ message: text });
+    if (Platform.OS === 'web') {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch {
+          // Fallback to hidden textarea + execCommand when clipboard API is blocked
+        }
+      }
+      if (typeof document !== 'undefined' && document.body) {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.top = '-9999px';
+        textarea.style.left = '-9999px';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        try {
+          textarea.focus();
+          textarea.select();
+          textarea.setSelectionRange(0, text.length);
+          return document.execCommand('copy');
+        } finally {
+          document.body.removeChild(textarea);
+        }
+      }
+      return false;
     }
-    return true;
+
+    const res = await Share.share({ message: text });
+    return res.action !== Share.dismissedAction;
   } catch {
     return false;
   }
