@@ -1,7 +1,15 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
-import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import React, { useEffect, useRef } from 'react';
+import {
+  Animated,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  useWindowDimensions,
+} from 'react-native';
+import { ChevronDown } from 'lucide-react-native';
 import { THEME } from '../../theme';
+import { FadeSlideIn, FAST_EASE, USE_NATIVE_DRIVER } from '../../utils/motion';
 
 interface CollapsibleCardProps {
   title: string;
@@ -12,7 +20,7 @@ interface CollapsibleCardProps {
   children: React.ReactNode;
 }
 
-export const CollapsibleCard: React.FC<CollapsibleCardProps> = ({
+const CollapsibleCardBase: React.FC<CollapsibleCardProps> = ({
   title,
   icon,
   collapsed,
@@ -22,6 +30,21 @@ export const CollapsibleCard: React.FC<CollapsibleCardProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const isCompact = width < 520;
+  const rotateAnim = useRef(new Animated.Value(collapsed ? 0 : 1)).current;
+
+  useEffect(() => {
+    Animated.timing(rotateAnim, {
+      toValue: collapsed ? 0 : 1,
+      duration: 170,
+      easing: FAST_EASE,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [collapsed, rotateAnim]);
+
+  const chevronRotate = rotateAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '180deg'],
+  });
 
   return (
     <View style={[styles.card, isCompact && styles.cardCompact]}>
@@ -29,6 +52,8 @@ export const CollapsibleCard: React.FC<CollapsibleCardProps> = ({
         style={styles.collapsibleHeader}
         onPress={onToggle}
         activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: !collapsed }}
       >
         <View style={styles.cardHeaderLeft}>
           <View style={styles.titleRow}>
@@ -40,18 +65,26 @@ export const CollapsibleCard: React.FC<CollapsibleCardProps> = ({
           ) : null}
         </View>
         <View style={styles.chevronPill}>
-          {collapsed ? (
-            <ChevronDown size={16} color={THEME.textMuted} />
-          ) : (
-            <ChevronUp size={16} color={THEME.accentAmber} />
-          )}
+          <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+            <ChevronDown
+              size={16}
+              color={collapsed ? THEME.textMuted : THEME.accentAmber}
+            />
+          </Animated.View>
         </View>
       </TouchableOpacity>
 
-      {!collapsed && <View style={styles.cardBody}>{children}</View>}
+      {!collapsed && (
+        <FadeSlideIn offsetY={-4} duration={150} initialOpacity={0.25}>
+          <View style={styles.cardBody}>{children}</View>
+        </FadeSlideIn>
+      )}
     </View>
   );
 };
+
+export const CollapsibleCard = React.memo(CollapsibleCardBase);
+CollapsibleCard.displayName = 'CollapsibleCard';
 
 const styles = StyleSheet.create({
   card: {

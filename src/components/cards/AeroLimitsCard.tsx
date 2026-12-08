@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
+import { AlertTriangle } from 'lucide-react-native';
 import { VehicleInputs } from '../../types/tuning';
 import { CollapsibleCard } from '../ui/CollapsibleCard';
 import { NumericInput } from '../ui/NumericInput';
@@ -8,13 +9,15 @@ import { t } from '../../i18n';
 
 interface AeroLimitsCardProps {
   inputs: VehicleInputs;
+  onUpdateInputs?: (updater: (prev: VehicleInputs) => VehicleInputs) => void;
   onUpdateNumeric: (key: keyof VehicleInputs, val: number) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
 }
 
-export const AeroLimitsCard: React.FC<AeroLimitsCardProps> = ({
+const AeroLimitsCardBase: React.FC<AeroLimitsCardProps> = ({
   inputs,
+  onUpdateInputs,
   onUpdateNumeric,
   collapsed,
   onToggleCollapse,
@@ -22,6 +25,37 @@ export const AeroLimitsCard: React.FC<AeroLimitsCardProps> = ({
   const { width } = useWindowDimensions();
   const stackAxes = width < 600;
   const isImp = inputs.units === 'imperial';
+
+  const hasFrontAeroError = inputs.aeroFrontMin > inputs.aeroFrontMax;
+  const hasRearAeroError = inputs.aeroRearMin > inputs.aeroRearMax;
+  const hasAnyAeroError = hasFrontAeroError || hasRearAeroError;
+
+  const handleSwapInvertedAero = () => {
+    if (onUpdateInputs) {
+      onUpdateInputs(p => ({
+        ...p,
+        ...(p.aeroFrontMin > p.aeroFrontMax
+          ? { aeroFrontMin: p.aeroFrontMax, aeroFrontMax: p.aeroFrontMin }
+          : {}),
+        ...(p.aeroRearMin > p.aeroRearMax
+          ? { aeroRearMin: p.aeroRearMax, aeroRearMax: p.aeroRearMin }
+          : {}),
+      }));
+    } else {
+      if (inputs.aeroFrontMin > inputs.aeroFrontMax) {
+        const oldMin = inputs.aeroFrontMin;
+        const oldMax = inputs.aeroFrontMax;
+        onUpdateNumeric('aeroFrontMin', oldMax);
+        onUpdateNumeric('aeroFrontMax', oldMin);
+      }
+      if (inputs.aeroRearMin > inputs.aeroRearMax) {
+        const oldMin = inputs.aeroRearMin;
+        const oldMax = inputs.aeroRearMax;
+        onUpdateNumeric('aeroRearMin', oldMax);
+        onUpdateNumeric('aeroRearMax', oldMin);
+      }
+    }
+  };
 
   return (
     <CollapsibleCard
@@ -45,6 +79,7 @@ export const AeroLimitsCard: React.FC<AeroLimitsCardProps> = ({
               decimals={0}
               min={0}
               maxLength={6}
+              hasError={hasFrontAeroError}
               onValueChange={v => onUpdateNumeric('aeroFrontMin', v)}
             />
             <NumericInput
@@ -58,6 +93,7 @@ export const AeroLimitsCard: React.FC<AeroLimitsCardProps> = ({
               decimals={0}
               min={0}
               maxLength={6}
+              hasError={hasFrontAeroError}
               onValueChange={v => onUpdateNumeric('aeroFrontMax', v)}
             />
           </View>
@@ -76,6 +112,7 @@ export const AeroLimitsCard: React.FC<AeroLimitsCardProps> = ({
               decimals={0}
               min={0}
               maxLength={6}
+              hasError={hasRearAeroError}
               onValueChange={v => onUpdateNumeric('aeroRearMin', v)}
             />
             <NumericInput
@@ -89,14 +126,35 @@ export const AeroLimitsCard: React.FC<AeroLimitsCardProps> = ({
               decimals={0}
               min={0}
               maxLength={6}
+              hasError={hasRearAeroError}
               onValueChange={v => onUpdateNumeric('aeroRearMax', v)}
             />
           </View>
         </View>
       </View>
+
+      {hasAnyAeroError && (
+        <View style={styles.errorBanner}>
+          <View style={styles.errorBannerLeft}>
+            <AlertTriangle size={13} color={THEME.accentDanger} strokeWidth={2.4} />
+            <Text style={styles.errorBannerText}>{t('minMaxError')}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.swapBtn}
+            onPress={handleSwapInvertedAero}
+            accessibilityRole="button"
+            accessibilityLabel={t('swapMinMax')}
+          >
+            <Text style={styles.swapBtnText}>{t('swapMinMax')}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </CollapsibleCard>
   );
 };
+
+export const AeroLimitsCard = React.memo(AeroLimitsCardBase);
+AeroLimitsCard.displayName = 'AeroLimitsCard';
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8, marginBottom: 8, width: '100%' },
@@ -107,4 +165,43 @@ const styles = StyleSheet.create({
   colFull: { width: '100%' },
   label: { fontSize: 11, color: THEME.textSecondary, marginBottom: 4, fontWeight: '600' },
   inputHalf: { flex: 1, minWidth: 0 },
+  errorBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: THEME.accentDangerDim,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 107, 107, 0.4)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 2,
+  },
+  errorBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  errorBannerText: {
+    color: THEME.accentDanger,
+    fontSize: 11,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  swapBtn: {
+    backgroundColor: THEME.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.accentDanger,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  swapBtnText: {
+    color: THEME.accentDanger,
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
 });

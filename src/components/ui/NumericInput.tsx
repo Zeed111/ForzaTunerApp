@@ -26,6 +26,7 @@ export interface NumericInputProps extends Omit<TextInputProps, 'value' | 'onCha
   fieldLabel?: string;
   fieldOrder?: number;
   compactStepper?: boolean;
+  hasError?: boolean;
 }
 
 const inputFontSize = Platform.select({ web: 16, default: 14 }) ?? 14;
@@ -37,8 +38,19 @@ function formatNumericValue(val: number, decimals?: number): string {
   return decimals != null ? String(Number(val.toFixed(decimals))) : String(val);
 }
 
-export const NumericInput = React.forwardRef<TextInput, NumericInputProps>(
-  (
+function inferStepDecimals(step: number): number {
+  const str = String(step).toLowerCase();
+  const expIdx = str.indexOf('e-');
+  if (expIdx >= 0) {
+    const exp = parseInt(str.slice(expIdx + 2), 10);
+    return Number.isFinite(exp) ? exp : 0;
+  }
+  const dotIdx = str.indexOf('.');
+  return dotIdx >= 0 ? str.length - dotIdx - 1 : 0;
+}
+
+const NumericInputBase = React.forwardRef<TextInput, NumericInputProps>(
+  function NumericInputInner(
     {
       value,
       onValueChange,
@@ -51,6 +63,7 @@ export const NumericInput = React.forwardRef<TextInput, NumericInputProps>(
       fieldLabel,
       fieldOrder,
       compactStepper,
+      hasError = false,
       style,
       onFocus,
       onBlur,
@@ -69,7 +82,7 @@ export const NumericInput = React.forwardRef<TextInput, NumericInputProps>(
       ...rest
     },
     forwardedRef
-  ) => {
+  ) {
     const { width: windowWidth } = useWindowDimensions();
     const formNav = useFormNavigation();
     const registerField = formNav?.registerField;
@@ -129,7 +142,9 @@ export const NumericInput = React.forwardRef<TextInput, NumericInputProps>(
       let clamped = val;
       if (min != null && clamped < min) clamped = min;
       if (max != null && clamped > max) clamped = max;
-      return decimals != null ? Number(clamped.toFixed(decimals)) : clamped;
+      const roundDecimals =
+        decimals != null ? decimals : step != null ? inferStepDecimals(step) : undefined;
+      return roundDecimals != null ? Number(clamped.toFixed(roundDecimals)) : clamped;
     };
 
     const handleChangeText = (text: string) => {
@@ -267,7 +282,12 @@ export const NumericInput = React.forwardRef<TextInput, NumericInputProps>(
         <View
           ref={containerRef}
           collapsable={false}
-          style={[styles.stepperOuter, isFocused && styles.inputFocused, style]}
+          style={[
+            styles.stepperOuter,
+            isFocused && styles.inputFocused,
+            hasError && styles.inputError,
+            style,
+          ]}
         >
           {labelPrefix ? (
             <View style={styles.stepperHeaderTag}>
@@ -355,7 +375,12 @@ export const NumericInput = React.forwardRef<TextInput, NumericInputProps>(
         <View
           ref={containerRef}
           collapsable={false}
-          style={[styles.prefixedContainer, isFocused && styles.inputFocused, style]}
+          style={[
+            styles.prefixedContainer,
+            isFocused && styles.inputFocused,
+            hasError && styles.inputError,
+            style,
+          ]}
         >
           <Text style={styles.prefixTag}>{labelPrefix}</Text>
           <TextInput
@@ -372,13 +397,21 @@ export const NumericInput = React.forwardRef<TextInput, NumericInputProps>(
         <TextInput
           ref={setInputRef}
           {...sharedInputProps}
-          style={[styles.input, isFocused && styles.inputFocused, webInputReset]}
+          style={[
+            styles.input,
+            isFocused && styles.inputFocused,
+            hasError && styles.inputError,
+            webInputReset,
+          ]}
         />
       </View>
     );
   }
 );
 
+NumericInputBase.displayName = 'NumericInputBase';
+
+export const NumericInput = React.memo(NumericInputBase);
 NumericInput.displayName = 'NumericInput';
 
 const styles = StyleSheet.create({
@@ -403,6 +436,9 @@ const styles = StyleSheet.create({
   },
   inputFocused: {
     borderColor: THEME.accentBrand,
+  },
+  inputError: {
+    borderColor: THEME.accentDanger,
   },
   prefixedContainer: {
     flexDirection: 'row',

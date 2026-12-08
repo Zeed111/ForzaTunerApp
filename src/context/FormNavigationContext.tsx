@@ -38,6 +38,9 @@ export interface FormNavigationProviderProps {
   scrollOffsetRef: React.MutableRefObject<number>;
   keyboardInset: number;
   isKeyboardVisible?: boolean;
+  canNavigateNextSection?: boolean;
+  canNavigatePrevSection?: boolean;
+  onNavigateSection?: (direction: 'next' | 'prev') => void;
   children: React.ReactNode;
 }
 
@@ -49,12 +52,18 @@ export const FormNavigationProvider: React.FC<FormNavigationProviderProps> = ({
   scrollOffsetRef,
   keyboardInset,
   isKeyboardVisible = false,
+  canNavigateNextSection = false,
+  canNavigatePrevSection = false,
+  onNavigateSection,
   children,
 }) => {
   const fieldsRef = useRef<Map<string, FormFieldRegistration>>(new Map());
   const activeFieldIdRef = useRef<string | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const timeoutIdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingBoundaryFocusRef = useRef<'first' | 'last' | null>(null);
+  const boundaryRafIdRef = useRef<number | null>(null);
+  const boundaryTimeoutIdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
   const [registryVersion, setRegistryVersion] = useState(0);
@@ -71,6 +80,17 @@ export const FormNavigationProvider: React.FC<FormNavigationProviderProps> = ({
     if (timeoutIdRef.current !== null) {
       clearTimeout(timeoutIdRef.current);
       timeoutIdRef.current = null;
+    }
+  }, []);
+
+  const clearPendingBoundaryFocus = useCallback(() => {
+    if (boundaryRafIdRef.current !== null) {
+      cancelAnimationFrame(boundaryRafIdRef.current);
+      boundaryRafIdRef.current = null;
+    }
+    if (boundaryTimeoutIdRef.current !== null) {
+      clearTimeout(boundaryTimeoutIdRef.current);
+      boundaryTimeoutIdRef.current = null;
     }
   }, []);
 
@@ -140,8 +160,34 @@ export const FormNavigationProvider: React.FC<FormNavigationProviderProps> = ({
   useEffect(() => {
     return () => {
       clearPendingScroll();
+      clearPendingBoundaryFocus();
     };
-  }, [clearPendingScroll]);
+  }, [clearPendingScroll, clearPendingBoundaryFocus]);
+
+  useEffect(() => {
+    const pending = pendingBoundaryFocusRef.current;
+    if (!pending) return;
+
+    const ordered = getOrderedFields();
+    if (ordered.length === 0) return;
+
+    pendingBoundaryFocusRef.current = null;
+    clearPendingBoundaryFocus();
+
+    boundaryRafIdRef.current = requestAnimationFrame(() => {
+      boundaryRafIdRef.current = null;
+      boundaryTimeoutIdRef.current = setTimeout(() => {
+        boundaryTimeoutIdRef.current = null;
+        const latestOrdered = getOrderedFields();
+        if (latestOrdered.length === 0) return;
+        const target =
+          pending === 'first'
+            ? latestOrdered[0]
+            : latestOrdered[latestOrdered.length - 1];
+        target?.inputRef.current?.focus();
+      }, 40);
+    });
+  }, [registryVersion, getOrderedFields, clearPendingBoundaryFocus]);
 
   useEffect(() => {
     if ((keyboardInset > 0 || isKeyboardVisible) && activeFieldIdRef.current) {
@@ -196,15 +242,24 @@ export const FormNavigationProvider: React.FC<FormNavigationProviderProps> = ({
 
       const ordered = getOrderedFields();
       const idx = ordered.findIndex(f => f.id === currentId);
-      if (idx < 0 || idx >= ordered.length - 1) return false;
+      if (idx < 0) return false;
 
-      const target = ordered[idx + 1];
-      if (!target?.inputRef.current) return false;
+      if (idx < ordered.length - 1) {
+        const target = ordered[idx + 1];
+        if (!target?.inputRef.current) return false;
+        target.inputRef.current.focus();
+        return true;
+      }
 
-      target.inputRef.current.focus();
-      return true;
+      if (canNavigateNextSection) {
+        pendingBoundaryFocusRef.current = 'first';
+        onNavigateSection?.('next');
+        return true;
+      }
+
+      return false;
     },
-    [getOrderedFields]
+    [canNavigateNextSection, getOrderedFields, onNavigateSection]
   );
 
   const focusPrev = useCallback(
@@ -214,40 +269,53 @@ export const FormNavigationProvider: React.FC<FormNavigationProviderProps> = ({
 
       const ordered = getOrderedFields();
       const idx = ordered.findIndex(f => f.id === currentId);
-      if (idx <= 0) return false;
+      if (idx < 0) return false;
 
-      const target = ordered[idx - 1];
-      if (!target?.inputRef.current) return false;
+      if (idx > 0) {
+        const target = ordered[idx - 1];
+        if (!target?.inputRef.current) return false;
+        target.inputRef.current.focus();
+        return true;
+      }
 
-      target.inputRef.current.focus();
-      return true;
+      if (canNavigatePrevSection) {
+        pendingBoundaryFocusRef.current = 'last';
+        onNavigateSection?.('prev');
+        return true;
+      }
+
+      return false;
     },
-    [getOrderedFields]
+    [canNavigatePrevSection, getOrderedFields, onNavigateSection]
   );
 
   const hasNext = useCallback(
     (id: string): boolean => {
       const ordered = getOrderedFields();
       const idx = ordered.findIndex(f => f.id === id);
-      return idx >= 0 && idx < ordered.length - 1;
+      if (idx < 0) return false;
+      return idx < ordered.length - 1 || canNavigateNextSection;
     },
-    [getOrderedFields]
+    [canNavigateNextSection, getOrderedFields]
   );
 
   const hasPrev = useCallback(
     (id: string): boolean => {
       const ordered = getOrderedFields();
       const idx = ordered.findIndex(f => f.id === id);
-      return idx > 0;
+      if (idx < 0) return false;
+      return idx > 0 || canNavigatePrevSection;
     },
-    [getOrderedFields]
+    [canNavigatePrevSection, getOrderedFields]
   );
 
   const dismissKeyboard = useCallback(() => {
+    pendingBoundaryFocusRef.current = null;
+    clearPendingBoundaryFocus();
     Keyboard.dismiss();
     activeFieldIdRef.current = null;
     setActiveFieldId(null);
-  }, []);
+  }, [clearPendingBoundaryFocus]);
 
   const contextValue = useMemo<FormNavigationContextValue>(() => {
     const ordered = registryVersion >= 0 ? getOrderedFields() : [];
@@ -255,8 +323,9 @@ export const FormNavigationProvider: React.FC<FormNavigationProviderProps> = ({
       ? ordered.findIndex(f => f.id === activeFieldId)
       : -1;
     const activeFieldLabel = activeIndex >= 0 ? ordered[activeIndex].label : null;
-    const canGoPrev = activeIndex > 0;
-    const canGoNext = activeIndex >= 0 && activeIndex < ordered.length - 1;
+    const canGoPrev = activeIndex > 0 || (activeIndex === 0 && canNavigatePrevSection);
+    const canGoNext =
+      activeIndex >= 0 && (activeIndex < ordered.length - 1 || canNavigateNextSection);
 
     return {
       registerField,
@@ -274,6 +343,8 @@ export const FormNavigationProvider: React.FC<FormNavigationProviderProps> = ({
     };
   }, [
     activeFieldId,
+    canNavigateNextSection,
+    canNavigatePrevSection,
     dismissKeyboard,
     focusNext,
     focusPrev,

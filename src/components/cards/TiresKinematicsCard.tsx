@@ -14,7 +14,7 @@ interface TiresKinematicsCardProps {
   onToggleCollapse: () => void;
 }
 
-export const TiresKinematicsCard: React.FC<TiresKinematicsCardProps> = ({
+const TiresKinematicsCardBase: React.FC<TiresKinematicsCardProps> = ({
   inputs,
   onUpdateInputs,
   onUpdateNumeric,
@@ -137,7 +137,7 @@ export const TiresKinematicsCard: React.FC<TiresKinematicsCardProps> = ({
             onPress={() =>
               onUpdateInputs(p => ({
                 ...p,
-                tWidthR: Math.min(405, p.tWidthF + 30),
+                tWidthR: Math.min(455, p.tWidthF + 30),
               }))
             }
           >
@@ -202,6 +202,9 @@ export const TiresKinematicsCard: React.FC<TiresKinematicsCardProps> = ({
   );
 };
 
+export const TiresKinematicsCard = React.memo(TiresKinematicsCardBase);
+TiresKinematicsCard.displayName = 'TiresKinematicsCard';
+
 const styles = StyleSheet.create({
   label: { fontSize: 11, color: THEME.textSecondary, marginBottom: 4, fontWeight: '600' },
   pillGroupFull: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
@@ -209,7 +212,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 12,
     backgroundColor: THEME.bgElevated,
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: THEME.border,
   },

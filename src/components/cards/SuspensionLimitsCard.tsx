@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
-import { Sliders, Sparkles } from 'lucide-react-native';
+import { AlertTriangle, Sliders, Sparkles } from 'lucide-react-native';
 import { VehicleInputs } from '../../types/tuning';
 import { CollapsibleCard } from '../ui/CollapsibleCard';
 import { NumericInput } from '../ui/NumericInput';
@@ -18,7 +18,7 @@ interface SuspensionLimitsCardProps {
   onToggleCollapse: () => void;
 }
 
-export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
+const SuspensionLimitsCardBase: React.FC<SuspensionLimitsCardProps> = ({
   inputs,
   onUpdateInputs,
   onUpdateNumeric,
@@ -31,6 +31,39 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
   const stackAxes = width < 600;
   const isImp = inputs.units === 'imperial';
   const currentBias = inputs.handlingBias || 0;
+
+  const hasFrontSpringError =
+    (inputs.springFrontMin > 0 || inputs.springFrontMax > 0) &&
+    inputs.springFrontMin >= inputs.springFrontMax;
+  const hasRearSpringError =
+    (inputs.springRearMin > 0 || inputs.springRearMax > 0) &&
+    inputs.springRearMin >= inputs.springRearMax;
+  const hasFrontHeightError =
+    (inputs.heightFrontMin > 0 || inputs.heightFrontMax > 0) &&
+    inputs.heightFrontMin >= inputs.heightFrontMax;
+  const hasRearHeightError =
+    (inputs.heightRearMin > 0 || inputs.heightRearMax > 0) &&
+    inputs.heightRearMin >= inputs.heightRearMax;
+  const hasAnyLimitError =
+    hasFrontSpringError || hasRearSpringError || hasFrontHeightError || hasRearHeightError;
+
+  const handleSwapInvertedPairs = () => {
+    onUpdateInputs(p => ({
+      ...p,
+      ...(p.springFrontMin > p.springFrontMax
+        ? { springFrontMin: p.springFrontMax, springFrontMax: p.springFrontMin }
+        : {}),
+      ...(p.springRearMin > p.springRearMax
+        ? { springRearMin: p.springRearMax, springRearMax: p.springRearMin }
+        : {}),
+      ...(p.heightFrontMin > p.heightFrontMax
+        ? { heightFrontMin: p.heightFrontMax, heightFrontMax: p.heightFrontMin }
+        : {}),
+      ...(p.heightRearMin > p.heightRearMax
+        ? { heightRearMin: p.heightRearMax, heightRearMax: p.heightRearMin }
+        : {}),
+    }));
+  };
 
   return (
     <CollapsibleCard
@@ -62,6 +95,7 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
               decimals={1}
               min={0}
               maxLength={7}
+              hasError={hasFrontSpringError}
               onValueChange={v => onUpdateNumeric('springFrontMin', v)}
             />
             <NumericInput
@@ -75,6 +109,7 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
               decimals={1}
               min={0}
               maxLength={7}
+              hasError={hasFrontSpringError}
               onValueChange={v => onUpdateNumeric('springFrontMax', v)}
             />
           </View>
@@ -93,6 +128,7 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
               decimals={1}
               min={0}
               maxLength={7}
+              hasError={hasRearSpringError}
               onValueChange={v => onUpdateNumeric('springRearMin', v)}
             />
             <NumericInput
@@ -106,6 +142,7 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
               decimals={1}
               min={0}
               maxLength={7}
+              hasError={hasRearSpringError}
               onValueChange={v => onUpdateNumeric('springRearMax', v)}
             />
           </View>
@@ -127,6 +164,7 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
               decimals={1}
               min={0}
               maxLength={7}
+              hasError={hasFrontHeightError}
               onValueChange={v => onUpdateNumeric('heightFrontMin', v)}
             />
             <NumericInput
@@ -140,6 +178,7 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
               decimals={1}
               min={0}
               maxLength={7}
+              hasError={hasFrontHeightError}
               onValueChange={v => onUpdateNumeric('heightFrontMax', v)}
             />
           </View>
@@ -158,6 +197,7 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
               decimals={1}
               min={0}
               maxLength={7}
+              hasError={hasRearHeightError}
               onValueChange={v => onUpdateNumeric('heightRearMin', v)}
             />
             <NumericInput
@@ -171,11 +211,29 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
               decimals={1}
               min={0}
               maxLength={7}
+              hasError={hasRearHeightError}
               onValueChange={v => onUpdateNumeric('heightRearMax', v)}
             />
           </View>
         </View>
       </View>
+
+      {hasAnyLimitError && (
+        <View style={styles.errorBanner}>
+          <View style={styles.errorBannerLeft}>
+            <AlertTriangle size={13} color={THEME.accentDanger} strokeWidth={2.4} />
+            <Text style={styles.errorBannerText}>{t('minMaxError')}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.swapBtn}
+            onPress={handleSwapInvertedPairs}
+            accessibilityRole="button"
+            accessibilityLabel={t('swapMinMax')}
+          >
+            <Text style={styles.swapBtnText}>{t('swapMinMax')}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       <HandlingBiasTrack
         value={currentBias}
@@ -185,6 +243,9 @@ export const SuspensionLimitsCard: React.FC<SuspensionLimitsCardProps> = ({
     </CollapsibleCard>
   );
 };
+
+export const SuspensionLimitsCard = React.memo(SuspensionLimitsCardBase);
+SuspensionLimitsCard.displayName = 'SuspensionLimitsCard';
 
 const styles = StyleSheet.create({
   autoScaleRow: {
@@ -216,4 +277,44 @@ const styles = StyleSheet.create({
   colFull: { width: '100%' },
   label: { fontSize: 11, color: THEME.textSecondary, marginBottom: 4, fontWeight: '600' },
   inputHalf: { flex: 1, minWidth: 0 },
+  errorBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: THEME.accentDangerDim,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 107, 107, 0.4)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  errorBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  errorBannerText: {
+    color: THEME.accentDanger,
+    fontSize: 11,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  swapBtn: {
+    backgroundColor: THEME.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.accentDanger,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  swapBtnText: {
+    color: THEME.accentDanger,
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
 });

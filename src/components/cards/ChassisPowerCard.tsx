@@ -1,12 +1,30 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TextStyle,
+  TouchableOpacity,
+  StyleSheet,
+  Platform,
+} from 'react-native';
 import { BookOpen } from 'lucide-react-native';
-import { CarCategory, Discipline, Drivetrain, VehicleInputs } from '../../types/tuning';
+import {
+  CarCategory,
+  Discipline,
+  Drivetrain,
+  PI_CLASSES,
+  VehicleInputs,
+} from '../../types/tuning';
 import { CollapsibleCard } from '../ui/CollapsibleCard';
 import { NumericInput } from '../ui/NumericInput';
 import { hpToPs, psToHp } from '../../utils/units';
-import { THEME } from '../../theme';
+import { THEME, getPiColor } from '../../theme';
 import { t } from '../../i18n';
+
+const inputFontSize = Platform.select({ web: 16, default: 14 }) ?? 14;
+const webInputReset =
+  Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : null;
 
 interface ChassisPowerCardProps {
   inputs: VehicleInputs;
@@ -19,7 +37,7 @@ interface ChassisPowerCardProps {
   onToggleCollapse: () => void;
 }
 
-export const ChassisPowerCard: React.FC<ChassisPowerCardProps> = ({
+const ChassisPowerCardBase: React.FC<ChassisPowerCardProps> = ({
   inputs,
   powerUnit,
   onChangePowerUnit,
@@ -45,13 +63,53 @@ export const ChassisPowerCard: React.FC<ChassisPowerCardProps> = ({
         : hpToPs(inputs.hp)
       : inputs.hp;
 
+  const powerSummary =
+    powerUnit === 'ps' ? `${hpToPs(inputs.hp)} PS` : `${Math.round(inputs.hp)} HP`;
+
   return (
     <CollapsibleCard
       title={t('chassisAndPower')}
       collapsed={collapsed}
       onToggle={onToggleCollapse}
-      collapsedSummary={`${inputs.category.toUpperCase()} • ${inputs.discipline.toUpperCase()} • ${inputs.drivetrain} • ${Math.round(inputs.hp)} HP`}
+      collapsedSummary={`${inputs.category.toUpperCase()} • ${inputs.discipline.toUpperCase()} • ${inputs.drivetrain} • ${powerSummary}`}
     >
+      <Text style={styles.label}>{t('buildNameLabel')}</Text>
+      <TextInput
+        value={inputs.carName ?? ''}
+        onChangeText={text => onUpdateInputs(p => ({ ...p, carName: text }))}
+        placeholder={t('buildNamePlaceholder')}
+        placeholderTextColor={THEME.textMuted}
+        cursorColor={THEME.accentBrand}
+        selectionColor={THEME.accentBrand}
+        maxLength={48}
+        returnKeyType="done"
+        disableFullscreenUI={true}
+        accessibilityLabel={t('buildNameLabel')}
+        style={[styles.buildNameInput, webInputReset]}
+      />
+
+      <Text style={styles.label}>{t('piClassLabel')}</Text>
+      <View style={styles.piPillRow}>
+        {PI_CLASSES.map(pi => {
+          const isSelected = (inputs.piClass?.toUpperCase() || 'A') === pi;
+          const piColor = getPiColor(pi);
+          return (
+            <TouchableOpacity
+              key={pi}
+              style={[
+                styles.piPill,
+                isSelected && { backgroundColor: piColor, borderColor: piColor },
+              ]}
+              onPress={() => onUpdateInputs(p => ({ ...p, piClass: pi }))}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('piClassLabel')} ${pi}`}
+              accessibilityState={{ selected: isSelected }}
+            >
+              <Text style={[styles.piPillText, isSelected && styles.piPillTextActive]}>{pi}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
       <View style={styles.labelRowWithGuide}>
         <Text style={[styles.label, styles.labelInline]}>{t('carCategory')}</Text>
         {onOpenCategoryGuide && (
@@ -199,7 +257,51 @@ export const ChassisPowerCard: React.FC<ChassisPowerCardProps> = ({
   );
 };
 
+export const ChassisPowerCard = React.memo(ChassisPowerCardBase);
+ChassisPowerCard.displayName = 'ChassisPowerCard';
+
 const styles = StyleSheet.create({
+  buildNameInput: {
+    width: '100%',
+    minHeight: 40,
+    backgroundColor: THEME.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 14,
+    color: THEME.textPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: inputFontSize,
+    fontWeight: '600',
+    marginBottom: 10,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
+  piPillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  piPill: {
+    minWidth: 34,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: THEME.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  piPillText: {
+    color: THEME.textSecondary,
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  piPillTextActive: {
+    color: '#ffffff',
+  },
   label: { fontSize: 11, color: THEME.textSecondary, marginBottom: 4, fontWeight: '600' },
   labelRowWithGuide: {
     flexDirection: 'row',
@@ -228,7 +330,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 12,
     backgroundColor: THEME.bgElevated,
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: THEME.border,
   },

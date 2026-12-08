@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { EngineType, VehicleInputs } from '../../types/tuning';
 import { CollapsibleCard } from '../ui/CollapsibleCard';
@@ -16,7 +16,7 @@ interface EngineGearingCardProps {
   onToggleCollapse: () => void;
 }
 
-export const EngineGearingCard: React.FC<EngineGearingCardProps> = ({
+const EngineGearingCardBase: React.FC<EngineGearingCardProps> = ({
   inputs,
   onUpdateInputs,
   onUpdateNumeric,
@@ -24,6 +24,7 @@ export const EngineGearingCard: React.FC<EngineGearingCardProps> = ({
   onToggleCollapse,
 }) => {
   const isImp = inputs.units === 'imperial';
+  const preEvSpecRef = useRef<{ numGears: number; redlineRpm: number } | null>(null);
 
   return (
     <CollapsibleCard
@@ -104,12 +105,38 @@ export const EngineGearingCard: React.FC<EngineGearingCardProps> = ({
             key={et.key}
             style={[styles.subPill, inputs.engineType === et.key && styles.subPillActive]}
             onPress={() => {
+              const prevType = inputs.engineType;
+              if (prevType !== 'ev' && et.key === 'ev') {
+                preEvSpecRef.current = {
+                  numGears: inputs.numGears,
+                  redlineRpm: inputs.redlineRpm,
+                };
+                onUpdateInputs(p => ({
+                  ...p,
+                  engineType: 'ev',
+                  ...(p.numGears > 2
+                    ? { numGears: 1, redlineRpm: Math.max(p.redlineRpm, 16000) }
+                    : {}),
+                }));
+                return;
+              }
+
+              if (prevType === 'ev' && et.key !== 'ev') {
+                const saved = preEvSpecRef.current;
+                preEvSpecRef.current = null;
+                onUpdateInputs(p => ({
+                  ...p,
+                  engineType: et.key,
+                  ...(saved && p.numGears <= 2
+                    ? { numGears: saved.numGears, redlineRpm: saved.redlineRpm }
+                    : {}),
+                }));
+                return;
+              }
+
               onUpdateInputs(p => ({
                 ...p,
                 engineType: et.key,
-                ...(et.key === 'ev' && p.numGears > 2
-                  ? { numGears: 1, redlineRpm: Math.max(p.redlineRpm, 16000) }
-                  : {}),
               }));
             }}
           >
@@ -120,6 +147,9 @@ export const EngineGearingCard: React.FC<EngineGearingCardProps> = ({
     </CollapsibleCard>
   );
 };
+
+export const EngineGearingCard = React.memo(EngineGearingCardBase);
+EngineGearingCard.displayName = 'EngineGearingCard';
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 8, width: '100%' },
@@ -177,7 +207,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 12,
     backgroundColor: THEME.bgElevated,
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: THEME.border,
   },
